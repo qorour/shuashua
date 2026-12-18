@@ -1,0 +1,75 @@
+// Your vocabulary: progress per HSK level, filters, search. Tap a word to change its status.
+import { h, icon } from '../ui.js';
+import { vocabulary, searchWords } from '../content.js';
+import { openWord, openWordSearch } from '../wordsheet.js';
+import * as K from '../knowledge.js';
+
+const FILTERS = [['all', 'All'], ['due', 'Due'], ['learning', 'Learning'], ['known', 'Known'], ['new', 'Not seen'], ['looked', 'Looked up']];
+
+export function renderWords(app, root) {
+  const st = app.state;
+  const vocab = vocabulary();
+  let filter = 'all';
+  let level = 0;
+  let query = '';
+  let limit = 120;
+
+  const bars = h('div.level-bars');
+  const drawBars = () => {
+    const b = K.levelBreakdown(st, vocab);
+    bars.replaceChildren(...[1, 2, 3, 4].map((L) => {
+      const d = b[L];
+      const pct = (n) => `${(100 * n / Math.max(1, d.total)).toFixed(1)}%`;
+      return h('button.lv-row', { class: level === L ? 'on' : '', onclick: () => { level = level === L ? 0 : L; limit = 120; draw(); } },
+        h('div.lv-name', L === 4 ? 'Beyond' : `HSK ${L}`),
+        h('div.lv-bar', { role: 'img', 'aria-label': `${d.known} known, ${d.learning} learning, ${d.unseen} not seen of ${d.total}` },
+          h('span.k', { style: { width: pct(d.known) } }), h('span.l', { style: { width: pct(d.learning) } })),
+        h('div.lv-num', `${d.known}/${d.total}`));
+    }));
+  };
+
+  const list = h('div.word-list');
+  const counter = h('span.muted');
+  const draw = () => {
+    drawBars();
+    const now = Date.now();
+    let rows = query ? searchWords(query, 200) : [...vocab.values()];
+    rows = rows.filter((w) => {
+      const r = st.words[w.zh];
+      const s = r?.s ?? K.UNSEEN;
+      if (level && Math.min(4, w.level || 4) !== level) return false;
+      if (filter === 'due') return s === K.LEARNING && r.due <= now;
+      if (filter === 'learning') return s === K.LEARNING;
+      if (filter === 'known') return s === K.KNOWN;
+      if (filter === 'new') return s === K.UNSEEN;
+      if (filter === 'looked') return r?.looks > 0;
+      return true;
+    });
+    if (filter === 'due' || filter === 'learning') rows.sort((a, b) => (st.words[a.zh]?.due || 0) - (st.words[b.zh]?.due || 0));
+    if (filter === 'looked') rows.sort((a, b) => (st.words[b.zh]?.last || 0) - (st.words[a.zh]?.last || 0));
+    counter.textContent = `${rows.length} word${rows.length === 1 ? '' : 's'}`;
+    list.replaceChildren(...rows.slice(0, limit).map((w) => {
+      const s = K.status(st, w.zh);
+      return h('button.word-row', { onclick: () => openWord(app, w.zh, { noLookup: true }) },
+        h('span.r-zh', { lang: 'zh-CN' }, w.zh), h('span.r-py', w.py), h('span.r-en', w.gloss || ''),
+        h('span.chip', { class: `st-${s}` }, ['New', 'Learning', 'Known', 'Ignored'][s]));
+    }));
+    if (rows.length > limit) list.append(h('button.btn.ghost.more', { onclick: () => { limit += 200; draw(); } }, `Show more (${rows.length - limit})`));
+    if (!rows.length) list.append(h('p.muted.empty', query ? 'No matches.' : 'Nothing here yet — keep scrolling!'));
+    chips.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.f === filter));
+  };
+
+  const search = h('input.search', { type: 'search', placeholder: 'Search pinyin, 汉字 or English', 'aria-label': 'Search your words', oninput: (e) => { query = e.target.value; limit = 120; draw(); } });
+  const chips = h('div.chips.filters', FILTERS.map(([f, label]) => h('button.chip', { dataset: { f }, onclick: () => { filter = f; limit = 120; draw(); } }, label)));
+  const due = K.dueWords(st).length;
+  root.replaceChildren(h('div.page',
+    h('header.page-head', h('h1', 'Your words'), h('div.head-actions',
+      h('a.btn.primary', { href: '#/review' }, '🔁 Review', due ? h('span.badge-n', due) : null),
+      h('button.btn', { onclick: () => openWordSearch(app) }, icon('plus'), ' Add a word'))),
+    h('p.muted', 'Green = known · amber = learning. Tap a level to filter. Words get marked as you scroll: tapping one means "teach me this", watching without tapping slowly counts as knowing it.'),
+    bars, h('div.list-tools', search, chips, counter), list));
+  draw();
+  const onChange = () => draw();
+  app.bus.addEventListener('words-changed', onChange);
+  return () => app.bus.removeEventListener('words-changed', onChange);
+}

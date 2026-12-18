@@ -1,0 +1,97 @@
+# Publishes ShuaShua to GitHub Pages — on every push (your PC pushes new subtitles by itself while
+# `npm run dev` runs) — and once a day refreshes the YouTube library (new uploads from
+# tools/channels.json, each checked to be embeddable) before deploying.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * *" # daily, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write # commit the refreshed data/youtube.json
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Refresh YouTube library
+        if: github.event_name != 'push'
+        run: node tools/refresh-youtube.mjs || echo "::warning::Refresh failed — keeping the existing library"
+
+      # Subtitles aren't made here: they're made on your PC (`npm run dev`: speech recognition +
+      # translation) and arrive with its pushes. New videos join the feed once their subtitles exist.
+      # This job is the only writer of data/youtube.json (your PC sends data/subs only), so the two
+      # never clash; the retry below only covers the PC pushing subtitles while this job runs.
+      - name: Commit refreshed library
+        if: github.event_name != 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # If a catch-up ever clashes it can only be on data/youtube.json: keep this run's fresh copy
+          # (while rebasing, "theirs" is the commit being replayed, which is ours).
+          keep_ours() {
+            git checkout --theirs -- data/youtube.json || return 1
+            git add data/youtube.json
+            GIT_EDITOR=true git rebase --continue || GIT_EDITOR=true git rebase --skip
+          }
+          git add data/youtube.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh YouTube library"
+            pushed=no
+            for attempt in 1 2 3; do
+              if ! git pull --rebase origin main; then
+                keep_ours || git rebase --abort || true
+              fi
+              # Subtitles your PC sent while this job ran may be for a video the refresh just cut: the
+              # shelf puts such videos back (offline, no network) before pushing.
+              if [ -f tools/refresh-youtube.mjs ] && node tools/refresh-youtube.mjs --offline > /dev/null 2>&1 \
+                && ! git diff --quiet -- data/youtube.json; then
+                git add data/youtube.json && git commit -m "Refresh YouTube library: put back newly subtitled videos" || true
+              fi
+              if git push origin HEAD:main; then pushed=yes; break; fi
+              sleep $((attempt * 5))
+            done
+            if [ "$pushed" != yes ]; then
+              echo "::warning::Couldn't save the refreshed library to GitHub this time; today's site still uses it and tomorrow's run tries again"
+            fi
+          fi
+
+      - name: Check content and logic
+        run: |
+          npm ci
+          node tools/validate-content.mjs --quiet
+          npm test
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          cp -r index.html manifest.webmanifest sw.js css js data icons audio _site/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

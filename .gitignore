@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+*.log
+_site/
+.venv/
+.claude/
+.cache/
+__pycache__/
+*.pyc
+.env
+data/subs/*.tmp

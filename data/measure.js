@@ -1,0 +1,38 @@
+// 量词 measure words for the 📏 measure-word drill: one row per measure word, with what it's
+// used for and common HSK 1–3 nouns that take it. A noun listed under two measure words
+// accepts both (一只狗 / 一条狗). 个 is never offered as a wrong answer, since people use it loosely.
+// Nouns outside the HSK dictionary carry their own reading: '鸡|jī|chicken'.
+export default [
+  { m: '个', py: 'gè', use: 'the all-rounder: people and most things', n: ['人', '苹果', '朋友', '学生', '问题', '鸡蛋', '国家', '星期', '老师', '医生', '电影'] },
+  { m: '只', py: 'zhī', use: 'most animals (and one of a pair)', n: ['猫', '狗', '鸟', '熊猫', '鸡|jī|chicken', '老虎|lǎo hǔ|tiger'] },
+  { m: '条', py: 'tiáo', use: 'long, thin, bendy things', n: ['鱼', '裤子', '路', '河', '裙子', '狗'] },
+  { m: '本', py: 'běn', use: 'books and anything bound', n: ['书', '词典|cí diǎn|dictionary', '本子|běn zi|notebook', '杂志|zá zhì|magazine'] },
+  { m: '张', py: 'zhāng', use: 'flat things: paper, tables, beds, tickets', n: ['桌子', '纸|zhǐ|paper', '床', '票', '照片', '地图'] },
+  { m: '件', py: 'jiàn', use: 'clothes for the top half — and matters', n: ['衣服', '衬衫', '事情', '礼物'] },
+  { m: '辆', py: 'liàng', use: 'vehicles with wheels', n: ['车', '自行车', '出租车', '公共汽车'] },
+  { m: '杯', py: 'bēi', use: 'a cup / glass of …', n: ['茶', '咖啡', '水', '牛奶', '啤酒', '果汁'] },
+  { m: '瓶', py: 'píng', use: 'a bottle of …', n: ['水', '啤酒', '牛奶', '果汁'] },
+  { m: '碗', py: 'wǎn', use: 'a bowl of …', n: ['米饭', '面条', '汤|tāng|soup'] },
+  { m: '双', py: 'shuāng', use: 'pairs', n: ['鞋|xié|shoe', '筷子', '眼睛', '手'] },
+  { m: '家', py: 'jiā', use: 'businesses: shops, restaurants, companies', n: ['商店', '饭馆|fàn guǎn|restaurant', '公司', '医院', '银行', '超市'] },
+  { m: '把', py: 'bǎ', use: 'things you hold by a handle', n: ['椅子', '伞', '钥匙|yào shi|key', '刀|dāo|knife'] },
+  { m: '块', py: 'kuài', use: 'chunks and pieces', n: ['手表', '蛋糕', '面包', '黑板'] },
+  { m: '片', py: 'piàn', use: 'thin slices and leaves', n: ['叶子|yè zi|leaf', '面包'] },
+  { m: '位', py: 'wèi', use: 'people, politely', n: ['老师', '客人', '医生'] },
+  { m: '头', py: 'tóu', use: 'big animals', n: ['牛', '大象|dà xiàng|elephant', '猪|zhū|pig'] },
+  { m: '匹', py: 'pǐ', use: 'horses', n: ['马'] },
+  { m: '棵', py: 'kē', use: 'trees and plants', n: ['树', '草'] },
+  { m: '朵', py: 'duǒ', use: 'flowers and clouds', n: ['花', '云'] },
+  { m: '节', py: 'jié', use: 'class periods', n: ['课'] },
+  { m: '首', py: 'shǒu', use: 'songs and poems', n: ['歌', '诗|shī|poem'] },
+  { m: '部', py: 'bù', use: 'films and phones', n: ['电影', '手机'] },
+  { m: '台', py: 'tái', use: 'machines and appliances', n: ['电脑', '电视', '冰箱', '空调'] },
+  { m: '封', py: 'fēng', use: 'letters and emails', n: ['信|xìn|letter (mail)', '电子邮件'] },
+  { m: '场', py: 'chǎng', use: 'events: games, matches, shows', n: ['比赛', '雨|yǔ|rain'] },
+  { m: '层', py: 'céng', use: 'floors and layers', n: ['楼'] },
+  { m: '间', py: 'jiān', use: 'rooms', n: ['房间', '教室'] },
+  { m: '座', py: 'zuò', use: 'big, fixed things: mountains, bridges, cities', n: ['山|shān|mountain', '桥|qiáo|bridge', '城市'] },
+  { m: '支', py: 'zhī', use: 'pens and stick-shaped things', n: ['笔|bǐ|pen', '铅笔'] },
+  { m: '份', py: 'fèn', use: 'portions, copies, jobs', n: ['报纸', '工作'] },
+  { m: '道', py: 'dào', use: 'dishes of food and test questions', n: ['菜', '题'] },
+];

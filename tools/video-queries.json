@@ -1,0 +1,67 @@
+{
+ "reel-cat-laser": "cat playing laser pointer",
+ "reel-panda": "giant panda eating bamboo",
+ "reel-red-panda": "red panda",
+ "reel-otter": "sea otter",
+ "reel-penguins": "penguins walking",
+ "reel-octopus": "octopus",
+ "reel-elephant": {
+  "file": "File:Bathing the elephant.webm"
+ },
+ "reel-hummingbird": "hummingbird",
+ "reel-goats": {
+  "file": "File:2023-08-18 ZOO LJUBLJANA ARTIODACTYLA Capra aegagrus hircus DOMAČA KOZA 2.webm"
+ },
+ "reel-volcano": "lava eruption",
+ "reel-lightning": "lightning storm",
+ "reel-aurora": "aurora borealis timelapse",
+ "reel-rocket": {
+  "file": "File:STS-132 Liftoff Space Shuttle Atlantis.ogv"
+ },
+ "reel-iss": {
+  "file": "File:Earth Views from the International Space Station.webm",
+  "t": 15
+ },
+ "reel-noodles": "hand pulled noodles",
+ "reel-dumplings": "making dumplings",
+ "reel-pizza": {
+  "file": "File:Trento Pizza cut with scissors.webm"
+ },
+ "reel-latte": "latte art",
+ "reel-street-food": "street food night market",
+ "reel-dunk": {
+  "file": "File:Dunk in Serie A Basket.ogg"
+ },
+ "reel-pingpong": {
+  "file": "File:Table tennis game.webm"
+ },
+ "reel-drone": "drone flight city",
+ "reel-printer": "3D printer printing",
+ "reel-shanghai": {
+  "file": "File:Shanghai, China. The amazing Lujiazui. 4K HDR.webm"
+ },
+ "reel-train": "high speed train",
+ "reel-tokyo": {
+  "file": "File:Shibuya Crossing, Tokyo, Japan (video).webm",
+  "t": 3
+ },
+ "reel-drums": "drummer drum solo",
+ "reel-lion-dance": {
+  "file": "File:Lion Dance 2025.webm"
+ },
+ "reel-calligraphy": {
+  "file": "File:Ikego Cultural Exchange Club - Calligraphy Workshop (998074).webm"
+ },
+ "reel-huskies": {
+  "file": "File:Alaskan Huskies - Sled Dogs - Ivalo 2013.ogv"
+ },
+ "reel-kitten": {
+  "file": "File:Kitten playing - Tokyo - Jan 7 2020.webm"
+ },
+ "reel-first-youtube": {
+  "file": "File:Me at the zoo.webm"
+ },
+ "reel-mgm-lion": {
+  "file": "File:Metro Goldwyn Mayer 1928 Jackie the Lion intro.webm"
+ }
+}

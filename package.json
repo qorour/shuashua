@@ -1,0 +1,24 @@
+{
+  "name": "shuashua",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "刷刷 ShuaShua — a personal, no-paywall doomscroll feed for learning Mandarin (HSK 2–3).",
+  "scripts": {
+    "dev": "node tools/serve.mjs --subs",
+    "setup": "node tools/setup.mjs",
+    "test": "node --test tools/tests/",
+    "validate": "node tools/validate-content.mjs",
+    "audio": "node tools/build-audio.mjs",
+    "subs": "node tools/fetch-subs.mjs",
+    "refresh": "node tools/refresh-youtube.mjs",
+    "publish": "node tools/publish.mjs",
+    "deploy": "node tools/deploy.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "pinyin-pro": "3.26.0"
+  }
+}

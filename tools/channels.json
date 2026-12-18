@@ -1,0 +1,560 @@
+{
+  "_note": "Channels the YouTube refresher lists videos from (the daily GitHub Action runs it and is the only writer of data/youtube.json; running it by hand is a local preview, replaced by GitHub's copy the next time subtitles are sent; `--deep` also adds older videos, `--offline` re-applies this file to what is stored, no network). The refresher only lists videos. ShuaShua makes its OWN subtitles for them on your PC: speech recognition on the audio, then a translation into simple Mandarin (see tools/subs-core.mjs). A video joins the feed once those subtitles exist, so pick channels where people clearly TALK. kind: native = real Mandarin content; learner = Mandarin spoken slowly and clearly for learners; edutainment = fun, mostly English, about Chinese; english = English videos on your interests (ShuaShua adds Chinese subtitles translated from the English speech). level = rough HSK level of the Chinese spoken (0 = mostly English). subs (optional) = text the ORIGINAL video already prints on screen, not ShuaShua's subtitles: leave it out when there is none. topics = the channel's own topics; noTopics = topics title keywords may never add; excludeKeywords = extra words that keep a title out (on top of the list below); cap = most videos kept per channel (videos that already have subtitles are never dropped to make room, and a few waiting ones always stay). speech: false = hardly anyone talks, and lang: \"yue\" = Cantonese: ShuaShua makes no subtitles for such a channel (usually better to remove it). Avoid: lessons spoken in English, songs and music-only videos, silent or ambient cooking channels, Cantonese or other non-Mandarin shows, promos. See _removed for the channels taken out and why.",
+  "excludeKeywords": [
+    "% off",
+    "sale",
+    "black friday",
+    "double 11",
+    "sign up",
+    "membership",
+    "free pdf",
+    "worksheet",
+    "live 24/7",
+    "🔴",
+    " live ",
+    "giveaway",
+    "free chinese gifts",
+    "the only app",
+    "now available",
+    "link in bio",
+    "languageplayer.io",
+    "use code",
+    "儿歌",
+    "nursery rhyme",
+    "karaoke",
+    "sing along",
+    "sing-along",
+    "lyric video"
+  ],
+  "_removed": {
+    "pinchengji": "Guangdong food-hunting show (品城記): the narration is Cantonese, so Mandarin speech recognition would write text that does not match what is heard.",
+    "dianxi": "Yunnan countryside cooking (滇西小哥): almost no talking, mostly music and ambient sound. Its one subtitled video came out as two junk lines (\"I can't breathe\", \"I I\").",
+    "nba": "Highlight reels (Top 10 plays, full-game highlights, stat-line clips): crowd noise and commentary rather than speech. One of the three \"no speech\" results so far was an NBA Short.",
+    "chineseclass101": "English-spoken lessons (radicals, HSK lessons): not entertainment, and the speech is English teaching Chinese.",
+    "grace": "English-spoken grammar and pronunciation lessons.",
+    "everydaychinese": "English-spoken lessons (70 of its 78 titles are HSK lessons, radicals, vocab lists).",
+    "zerotohero": "English-spoken lessons, film recommendations in English and promos for its own app.",
+    "yoyo": "Yoyo Chinese: about 34 of its 49 titles are English-spoken lessons and explainers (\"... | Learn Chinese\", \"Chinese Culture Explained\", \"Yoyo News\"), so most of the speech ShuaShua would subtitle is English teaching Chinese. Its Mandarin-spoken \"Chinese Lessons with Native Speakers\" series is the exception, but it is lesson material, not entertainment. Its old base topics also tagged every video as tech."
+  },
+  "channels": [
+    {
+      "key": "duchinese",
+      "id": "UCwZq7MvS8QpvbGfuh7Ifcbw",
+      "name": "Du Chinese",
+      "level": 2.5,
+      "kind": "learner",
+      "subs": "hanzi + pinyin",
+      "topics": [
+        "daily",
+        "culture"
+      ]
+    },
+    {
+      "key": "mandarinclick",
+      "id": "UCcvTOgUiplI80SPR73ogCEQ",
+      "name": "Mandarin Click",
+      "level": 2.5,
+      "kind": "learner",
+      "subs": "hanzi + pinyin + English",
+      "topics": [
+        "daily"
+      ]
+    },
+    {
+      "key": "tingting",
+      "id": "UCsl1lX__xQ2IGf8c9r6xH8A",
+      "name": "Tingting Comprehensible Chinese",
+      "level": 1.5,
+      "kind": "learner",
+      "subs": "hanzi + pinyin",
+      "topics": [
+        "daily"
+      ]
+    },
+    {
+      "key": "littlefox",
+      "id": "UCipQJmg3yqouy6MRtPv_0Bg",
+      "name": "Little Fox Chinese",
+      "level": 3,
+      "kind": "learner",
+      "subs": "hanzi",
+      "topics": [
+        "movies"
+      ]
+    },
+    {
+      "key": "peppa",
+      "id": "UCRi0sw4PDw-C2C7fS9hrx5Q",
+      "name": "小猪佩奇 Peppa Pig 中文",
+      "level": 2.5,
+      "kind": "native",
+      "subs": "hanzi",
+      "topics": [
+        "daily",
+        "humor"
+      ],
+      "noTopics": [
+        "animals",
+        "movies"
+      ]
+    },
+    {
+      "key": "easymandarin",
+      "id": "UCw837dYLZNGdhk5G5zjySIg",
+      "name": "Easy Mandarin",
+      "level": 3,
+      "kind": "learner",
+      "subs": "hanzi + pinyin + English",
+      "topics": [
+        "travel",
+        "culture",
+        "daily"
+      ]
+    },
+    {
+      "key": "mandarincorner",
+      "id": "UC2fAiRQHRQT9aj9P_ijYeow",
+      "name": "Mandarin Corner",
+      "level": 3.5,
+      "kind": "learner",
+      "subs": "hanzi + pinyin + English",
+      "topics": [
+        "culture",
+        "daily",
+        "relationships"
+      ]
+    },
+    {
+      "key": "jessie",
+      "id": "UCI_EXjUIOC1caoKECKrOT7Q",
+      "name": "Chinese with Jessie",
+      "level": 0,
+      "kind": "edutainment",
+      "topics": [
+        "humor",
+        "language"
+      ]
+    },
+    {
+      "key": "learnchinesenow",
+      "id": "UCtjhXzMNWJxcytxa7kkAH5Q",
+      "name": "Learn Chinese Now",
+      "level": 0,
+      "kind": "edutainment",
+      "topics": [
+        "culture"
+      ]
+    },
+    {
+      "key": "xiaoma",
+      "id": "UCLNoXf8gq6vhwsrYp-l0J-Q",
+      "name": "Xiaomanyc 小马在纽约",
+      "level": 0,
+      "kind": "edutainment",
+      "topics": [
+        "humor",
+        "travel"
+      ]
+    },
+    {
+      "key": "mrbeast",
+      "id": "UCX6OQ3DkcsbYNE6H8uQQuVA",
+      "name": "MrBeast",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "humor",
+        "shopping"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "dudeperfect",
+      "id": "UCRijo3ddMTht_IHyNSNXpNQ",
+      "name": "Dude Perfect",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "sports",
+        "humor"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "markwiens",
+      "id": "UCyEd6QBSgat5kkC6svyjudA",
+      "name": "Mark Wiens",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "food",
+        "travel"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "weissman",
+      "id": "UChBEbMKI1eCcejTtmI32UEw",
+      "name": "Joshua Weissman",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "food"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "strictlydumpling",
+      "id": "UCXOKEdfOFxsHO_-Su3K8SHg",
+      "name": "Strictly Dumpling",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "food",
+        "culture"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "ccd",
+      "id": "UC54SLBnD5k5U3Q6N__UjbAw",
+      "name": "Chinese Cooking Demystified",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "food",
+        "culture"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "drewbinsky",
+      "id": "UC0Ize0RLIbGdH5x4wI45G-A",
+      "name": "Drew Binsky",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "travel",
+        "culture"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "blondie",
+      "id": "UCISrVZmDM4x-Rq9mmNUw7Zw",
+      "name": "Blondie in China",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "travel",
+        "culture"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "ign",
+      "id": "UCKy1dAqELo0zrOtPkf0eTMw",
+      "name": "IGN",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "gaming",
+        "movies"
+      ],
+      "noTopics": [
+        "animals"
+      ],
+      "excludeKeywords": [
+        "trailer",
+        "teaser"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "mkbhd",
+      "id": "UCBJycsmduvYEL83R_U4JriQ",
+      "name": "Marques Brownlee",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "tech"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "ltt",
+      "id": "UCXuqSBlHAE6Xw-yeJA0Tunw",
+      "name": "Linus Tech Tips",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "tech",
+        "gaming"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "kurzgesagt",
+      "id": "UCsXVk37bltHxD1rDPwtNM8Q",
+      "name": "Kurzgesagt",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "science"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "veritasium",
+      "id": "UCHnyfMqiRRG1u-2MsSQLbXA",
+      "name": "Veritasium",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "science"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "markrober",
+      "id": "UCY1kMZp36IQSyNx_9h4mpCg",
+      "name": "Mark Rober",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "science",
+        "tech"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "vsauce",
+      "id": "UC6nSFpj9HTCZ5t-N3Rm3-HA",
+      "name": "Vsauce",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "science",
+        "humor"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "tedd",
+      "id": "UCsooa4yRKGN_zEE8iknghZA",
+      "name": "TED-Ed",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "science",
+        "culture"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "dodo",
+      "id": "UCINb0wqPz-A0dV9nARjJlOQ",
+      "name": "The Dodo",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "animals"
+      ],
+      "cap": 30
+    },
+    {
+      "key": "bbcearth",
+      "id": "UCwmZiChSryoWQCZMIQezgTg",
+      "name": "BBC Earth",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "animals",
+        "science"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "natgeo",
+      "id": "UCpVm7bg6pXKo1Pr6k5kxG9A",
+      "name": "National Geographic",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "animals",
+        "travel"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "dailydose",
+      "id": "UCdC0An4ZPNr_YiFiYoVbwaw",
+      "name": "Daily Dose Of Internet",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "humor",
+        "daily"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "casey",
+      "id": "UCtinbF-Q-fVthA0qrFQTgXQ",
+      "name": "Casey Neistat",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "daily",
+        "travel"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "ychina",
+      "id": "UCvVIk8oQ2vnZsCi4vR9O4dg",
+      "name": "歪果仁研究协会 Ychina",
+      "level": 4,
+      "kind": "native",
+      "subs": "hanzi + English",
+      "topics": [
+        "culture",
+        "daily",
+        "humor"
+      ]
+    },
+    {
+      "key": "thomasafu",
+      "id": "UC689uDf0ryZniKpuSK9ESTw",
+      "name": "Thomas阿福",
+      "level": 3.5,
+      "kind": "native",
+      "subs": "hanzi",
+      "topics": [
+        "daily",
+        "culture",
+        "relationships"
+      ]
+    },
+    {
+      "key": "chefwang",
+      "id": "UCg0m_Ah8P_MQbnn77-vYnYw",
+      "name": "Chef Wang 美食作家王刚",
+      "level": 4,
+      "kind": "native",
+      "subs": "hanzi + English",
+      "topics": [
+        "food"
+      ]
+    },
+    {
+      "key": "magicingredients",
+      "id": "UCCKlp1JI9Yg3-cUjKPdD3mw",
+      "name": "小高姐 Magic Ingredients",
+      "level": 3.5,
+      "kind": "native",
+      "subs": "hanzi",
+      "topics": [
+        "food",
+        "daily"
+      ]
+    },
+    {
+      "key": "daoyueshe",
+      "id": "UCP-3kpzMMSUek7EqStDWypA",
+      "name": "盗月社食遇记",
+      "level": 4,
+      "kind": "native",
+      "subs": "hanzi",
+      "topics": [
+        "food",
+        "travel"
+      ]
+    },
+    {
+      "key": "wulala",
+      "id": "UCsMPH-FVSEmM7sNqmhYJQoA",
+      "name": "特别乌啦啦",
+      "level": 4,
+      "kind": "native",
+      "subs": "hanzi",
+      "topics": [
+        "food",
+        "travel"
+      ]
+    },
+    {
+      "key": "youkudrama",
+      "id": "UC0hQ_REIIvhA_MH2cu9de2A",
+      "name": "YOUKU 短剧 Mini Drama",
+      "level": 4,
+      "kind": "native",
+      "subs": "hanzi",
+      "topics": [
+        "movies",
+        "relationships",
+        "humor"
+      ]
+    },
+    {
+      "key": "gordonramsay",
+      "id": "UCIEv3lZ_tNXHzL3ox-_uUGQ",
+      "name": "Gordon Ramsay",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "food",
+        "humor"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "nickdigiovanni",
+      "id": "UCMyOj6fhvKFMjxUCp3b_3gA",
+      "name": "Nick DiGiovanni",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "food"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "scishow",
+      "id": "UCZYTClx2T1of7BRZ86-8fow",
+      "name": "SciShow",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "science"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "fallon",
+      "id": "UC8-Th83bH_thdKZDJCrn88g",
+      "name": "The Tonight Show",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "humor",
+        "music",
+        "movies"
+      ],
+      "cap": 60
+    },
+    {
+      "key": "ryantrahan",
+      "id": "UCnmGIkw-KdI0W5siakKPKog",
+      "name": "Ryan Trahan",
+      "level": 0,
+      "kind": "english",
+      "topics": [
+        "humor",
+        "travel",
+        "daily"
+      ],
+      "cap": 60
+    }
+  ]
+}

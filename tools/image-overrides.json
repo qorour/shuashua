@@ -1,0 +1,7 @@
+{
+  "_note": "Per-photo fixes after reviewing picks by eye. { \"pick\": n } uses the n-th search result instead of the first; { \"skip\": true } shows no photo.",
+  "word:公共汽车": { "skip": true },
+  "word:伞": { "skip": true },
+  "word:照相机": { "skip": true },
+  "word:生日": { "skip": true }
+}

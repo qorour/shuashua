@@ -1,0 +1,200 @@
+# 刷刷 ShuaShua
+
+A personal, no-paywall "doomscroll" app for learning Mandarin, pitched at HSK 2–3.
+*刷* (shuā) is what Chinese speakers call scrolling a feed (刷视频, 刷手机), so the name means roughly "scroll scroll".
+
+You swipe through short cards, like Reels or Shorts. By default the feed is TikTok-style: real videos back to back, full screen, with one quick learning card every five to eight swipes (Settings → *Feed style* switches to *Mix* or *Study*). Swipe anywhere, tap to pause, double-tap to like, tap the thin bar at the bottom of a video to seek.
+
+- 🎞️ 配音 reels: real footage (cats, dunks, rocket launches, hand-pulled noodles, Shibuya Crossing…) with a short Chinese voiceover and one karaoke caption at a time: hanzi, pinyin and English.
+- 📖 Narrated stories and 💬 dialogues with karaoke subtitles: hanzi, pinyin and English. Tap any word for its meaning.
+- 🎬 A serialized micro-drama, *My Roommate Is a Panda*, that unlocks one episode at a time.
+- 📺 Real YouTube Shorts and videos in Mandarin: street interviews (歪果仁研究协会), vloggers who speak Mandarin (Thomas阿福), food (美食作家王刚, 小高姐, 盗月社, 特别乌啦啦), mini-dramas, Peppa Pig, plus learner channels spoken in Mandarin (many show hanzi + pinyin on screen).
+- 💡 Fun facts in simple Chinese, 🧩 grammar snacks, 🔥 internet slang, 🏮 idioms, ✍️ character breakdowns.
+- ❓ Quick quizzes, 🔁 flashcard reviews, 🧠 "do you know these?" check-ins, 🎵 tone drills.
+- 🎧 Listening drills (hear a whole sentence, pick its meaning, then see it), ⚡ speed rounds (6 words against the clock), 📏 measure-word drills (一 ＿ 猫). These adapt to your level and to whichever skill is weakest (see below).
+- 🗣️ Speaking practice: shadow a line, get a character-by-character check, and see your pitch curve next to the textbook tones.
+- 🖼️ 看图 picture cards: a full-screen photo, a beat to guess, then the word, its sound and a sentence that uses it.
+- 🌏 English clips on your interests (MrBeast, Gordon Ramsay, Kurzgesagt, MKBHD, Mark Wiens, The Tonight Show…) with Chinese subtitles in natural, simple Mandarin at your level.
+- ✨ **Every video has ShuaShua's own subtitles**, made on your PC: tap any word for its meaning, tap the line to hear it again, 🐢 slows the video down. A video only joins your feed once its subtitles exist (see below).
+- 📌 Your own content: paste a YouTube or Instagram link, add subtitles or a transcript, or paste any Chinese text. It gets pinyin and joins your feed.
+
+There's no account and no server. Everything stays in your browser.
+
+## Run it
+
+Needs Node 18 or newer and Python 3.
+
+```bash
+cd shuashua
+npm run setup          # first time only: voices, subtitle tools and models (about 5 GB; safe to re-run)
+npm run dev            # → http://localhost:8080 — leave it running
+```
+
+`npm run dev` serves the app **and** makes subtitles in the background (about a minute per Short on a laptop CPU). Your feed fills up as they're made; to fill it faster up front, run `npm run subs -- --limit 100` once (e.g. overnight). Open the page over **http(s)**, not by double-clicking `index.html`, because YouTube refuses to play inside `file://` pages. The first start loads the speech and translation models, which takes a little while (on a fresh setup they are downloaded once). While `npm run dev` is making subtitles, `npm run subs` refuses to start (one maker at a time); a second `npm run dev` on the same folder only looks and never writes.
+
+### On your phone (anywhere, no shared Wi-Fi)
+
+Put it online once, free, on GitHub Pages:
+
+```bash
+npm run deploy
+```
+
+It walks you through it (about 3 minutes): create an empty public repo on github.com and paste its address (or let the GitHub CLI `gh` create it). It then checks that GitHub will accept this PC and, if not, helps you save a sign-in so `npm run dev` can send subtitles by itself later: the GitHub CLI (browser sign-in, nothing stored as text), or a fine-grained access token limited to this repo (Contents and Workflows = Read and write) that git keeps in your computer's keychain. Only if you say yes after a plain-text warning does it use git's `store` helper (the token then sits in `~/.git-credentials` as plain text). The first time only, you switch the repo's *Settings → Pages → Source* to *GitHub Actions* and press Enter; deploy then restarts the site build (with `gh` it does that for you). After the first time, `npm run deploy` no longer sends `data/youtube.json` (the daily GitHub job owns it). Your site is `https://<you>.github.io/<repo>/`. On the phone, open it, then Share → *Add to Home Screen* (iPhone) or menu → *Install app* (Android). **Settings → 📱 Your phone** on the PC shows the address as a QR code.
+
+After that, `npm run dev` sends new subtitles to the site by itself every few videos (switch it off in *Settings → Your phone*, or send them now with the button or `npm run publish`, which only sends `data/subs`, never asks anything, and leaves a rebase or merge you stopped half-way alone; if it reports a missing sign-in, run `npm run deploy` once and it stops retrying until then). Each push redeploys the site in a minute or two; the phone picks up the new videos when it next opens (or via ↻ → *Check for new videos*). Once a day, GitHub also refreshes the video library from the channels in `tools/channels.json`.
+
+Commits from this folder use your GitHub "noreply" address, so your email isn't published. Progress is stored per device: to move it between PC and phone, use **Me → Settings → Export / Import**.
+
+`npm run dev` only listens on this PC (127.0.0.1). For a quick test on the same Wi-Fi start it with `LAN=1 npm run dev`, which also prints a `http://192.168.x.x:8080` address (phones block the microphone and offline mode on plain `http`).
+
+Made for phones: swipe anywhere (even on a video), controls are at least 44 px, every word in a subtitle has a finger-sized tap area, and small phones (down to 320 px wide) and short screens get a tighter layout instead of cut-off cards. Turn the phone sideways and the tabs move to a slim column on the left so videos get the full height. Screen readers hear each card's name ("Video: … — channel"), which buttons are on (Like, Save, Mute), and each setup step; *Settings → Text size* enlarges the Chinese, and the phone's "increase contrast" and "reduce motion" settings are respected.
+
+### Sound
+
+Videos start with sound; tap 🔇 in the corner of any video (or press `M`) to mute. If the browser refuses sound before your first tap, the video plays muted with a "Tap for sound" button.
+
+All lessons are pre-recorded with Microsoft's neural voices (Xiaoxiao, Yunxi and four others, one per character in dialogues), so they sound the same on every device and work offline once played. The files are in `audio/` and `data/audio.json` also stores word timings, which the karaoke subtitles follow. Tricky readings (还 huán, 长 zhǎng, 只 zhī…) are recorded inside a short phrase and played as a slice.
+
+After adding or editing lessons, record the new lines:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install edge-tts   # one time
+npm run audio                                              # only renders what's new
+```
+
+**Offline and the robotic voice.** The recordings are files served by the app, so they load only while `npm run dev` (or your deployed site) is reachable. The feed downloads recordings a few cards ahead, and **Settings → Save all audio for offline** stores every recording (about 30 MB) on the device. If a recording still can't load, ShuaShua uses a natural device voice if your browser has one. Otherwise it stays silent with the captions still moving, and tells you why. It never switches to a robotic eSpeak voice for lessons.
+
+`edge-tts` uses Microsoft Edge's free online read-aloud service, which is unofficial. Text you paste in yourself is read by your device's voice instead; in Firefox on Linux that is the robotic eSpeak engine, so Chrome or Edge sound better for those.
+
+## How the feed decides what's next
+
+The feed logic is in `js/recommender.js`. Each card shows a small *why* chip explaining why it's there.
+
+1. **Card type.** In *Scroll* style the feed is paced like TikTok: real videos back to back, and one learning card (a quiz, a review, a listening or speed drill, a picture word, now and then a story or a series episode) every five to eight videos. Settings → *Videos in the feed* changes the spacing (*Some* = every 3–5, *Few* = every 1–3), and it drifts with how you treat the learning cards: answer them and they come a little more often, flick past them and they come less. A 配音 reel turns up now and then for variety, but never one you've seen in the last week. *Mix* and *Study* pick card types with weighted dice instead (more stories and drills). Every session opens with a video.
+2. **Which card.** Within a type, each candidate is scored on:
+   - **interest:** the topics you picked, adjusted by what you actually watch, like, save or skip;
+   - **comprehensibility:** a bell curve that peaks when about 90% of the words are ones you know (the "i+1" sweet spot; Settings → *Challenge* moves the target);
+   - **review value:** whether it contains words that are due for spaced repetition;
+   - **novelty:** fresh beats re-runs, though re-runs come back once their words are due;
+   - **randomness:** a little noise, plus a 12% chance to explore a topic you didn't pick ("🧭 Exploring…").
+3. **Videos** are scored on:
+   - **your topics**, and **channels**: average engagement per channel, with untried channels getting a small "give it a go" bonus that fades as you see them;
+   - **title words**: videos sharing words with ones you finished, replayed or liked ("street food", "dunk", "Wemby") rank higher, even from other channels;
+   - **this session's momentum**: loved one? More like it for the next few cards. Skipped one? Less;
+   - **learning value**: videos are matched to your level using their actual subtitle words; videos containing words you're reviewing get a boost ("🔁 2 of your review words are in this one"). Only videos whose subtitles exist are considered at all;
+   - Shorts first, freshness, and not the same channel over and over.
+
+   If a video refuses to embed, it gets a "watch on YouTube" button and is never shown again.
+4. **Seen means seen.** A card counts as seen the moment it's on screen, so reloading or closing the app never serves the same reel or video again as if it were new.
+5. **Learning from you.** The app turns how long you stay on a card, likes, saves, skips (under about 1.2 s), replays, word lookups and "🙈 less of this" into an engagement score. For videos it uses the real length and counts loops of a Short, so a 15-second Short you watched twice reads as a strong yes. That score updates per-topic, per-format, per-channel and title-word preferences.
+6. **Learning on top of watching.** Subtitle words you had on screen count as sightings in your word model. After you properly watch a reel, story or subtitled video, a one-tap question about one new word from it comes up a few cards later ("🎬 Remember this? From the reel “章鱼有三个心脏”"). Retrieval soon after meeting a word is what makes it stick.
+
+## Skills and difficulty
+
+This logic is in `js/skills.js`. Every drill answer counts towards one skill: 📚 vocabulary, 🎧 listening, 🎵 tones, 🧩 grammar & word order, or 🗣️ speaking. The app keeps a moving accuracy per skill and uses it in two ways:
+
+- **More practice where you're weakest.** A drill's weight is multiplied by up to 2.2× when its skill is below the ~82% target. Quizzes also lean towards the weak skill: more listen-and-pick when listening lags, more cloze and word order when grammar does. The card's chip says so ("🎯 Extra listening practice — you're at 64%").
+- **Difficulty that keeps you at about 80–85% correct.** Listening drills pick longer sentences and play them faster as you improve, or shorter and slower if you're struggling. Speed rounds give 4–7 s per word and show pinyin when needed. Sentences are chosen so about 90% of their words are ones you probably know. Your HSK estimate also moves with your answers.
+
+**Me → Your skills** shows the bars and what the feed is focusing on.
+
+## What you know vs. what you don't
+
+This logic is in `js/knowledge.js`.
+
+- Every word has a status: *new*, *learning* or *known*.
+  - **Tapping a word** means "teach me this": it moves to *learning* and comes up for review about 10 minutes later.
+  - **Seeing a word** on cards you actually watched, without tapping it, slowly raises the odds that you know it. After a few sightings, a check-in card asks you directly.
+  - **Quizzes and flashcards** use a simple spaced-repetition schedule (SM-2 style). A word becomes *known* once its review interval passes 21 days.
+- Words you haven't met yet get a probability from your estimated level. The estimate starts from the 1-minute check during setup and drifts with how often you look things up and how quizzes go.
+- **"Smart" pinyin** only shows pinyin above words you probably don't know yet, so it fades as you learn.
+- The **Words** page shows progress per HSK level (based on the HSK 2.0 lists for levels 1–3, plus everyday extras).
+
+## Subtitles: made by ShuaShua, on your PC
+
+Every video in the feed has ShuaShua's own subtitles: timed lines of tap-able hanzi with pinyin (over the words you don't know yet) and the English line, synced to the video. Tap a word for its meaning and to add it to your reviews (the video pauses), tap the line around it to hear it again, ←/→ jump a line, 🐢 (or `S`) plays at 0.75×. YouTube's own captions aren't used: they're rate-limited and not interactive.
+
+**How they're made** (`tools/subgen.py`, all on your computer, nothing sent anywhere):
+
+1. **Audio:** [yt-dlp](https://github.com/yt-dlp/yt-dlp) downloads just the video's audio track (with its YouTube helpers `yt-dlp-ejs` + Deno, installed by `npm run setup`).
+2. **Speech → text:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper): Whisper *small* for English, *large-v3-turbo* for Mandarin (more accurate on real-world audio). Voice detection skips music; Whisper's known hallucinations ("thanks for watching", "请不吝点赞…") are dropped; Traditional characters become Simplified. Lines are cut at sentence ends and commas, not mid-phrase.
+3. **Translation:** a small local LLM, Qwen3-4B-Instruct (via llama.cpp), writes what a Chinese YouTuber would actually say, in simple, everyday Mandarin pitched at your level (the app tells the server your HSK level), or the English line for Mandarin videos. If a line comes back merged or missing, that batch is redone line by line, so subtitles never slip out of sync. Without the LLM it falls back to OPUS-MT (faster, rougher).
+4. **Tap-able lines:** the dictionary splits words and adds pinyin (`tools/subs-lib.mjs`), and the result goes to `data/subs/<id>.json` plus a vocabulary profile in `data/subs/index.json` (used to match videos to your level and to your review words).
+
+**Only videos with subtitles are in the feed.** The rest wait their turn. The app sends the server a wish list: the videos it would most like to show you (up to 120; your topics, channels and title words; Shorts first) plus the YouTube links you added in ＋ Add, and those are made next. The server saves the latest list in `.cache/wishlist.json`, so it keeps working on what you like even with no tab open.
+
+**Long videos: the best bit.** Videos up to 2½ minutes are subtitled whole. Longer ones (up to an hour) get one window of about 60–90 seconds, the stretch with the most speech after the intro, and the feed plays just that part on a loop (the "✂️ Best bit" chip). ↻ → *Get subtitles for more videos* (or the same button in Settings) asks for a fresh batch. When subtitled videos run low, a "More videos on the way" card says what's being made, while drills, reels and stories fill in.
+
+- About a minute per Short on a laptop CPU (Whisper ≈ 2× real time for English, ≈ 1× for Mandarin, plus ≈ 25 s of translation). The worker runs at low priority, so it doesn't get in the way.
+- It's polite to YouTube: one download at a time with a pause between, at most 400 a day (Settings says when today's limit is reached), and a pause of 10, 20, 40 minutes (up to 2 hours) if YouTube rate-limits or three videos in a row fail. Videos with no speech (music only) or in another language (e.g. Cantonese) are skipped.
+- **Settings → Feed → Subtitles** shows how many are ready and what's being made now. Problems go to `.cache/subs.log`.
+- `npm run subs` makes a batch up front (`--limit 200`, `--level 2.5`, `--publish`, `--dry-run`). Models can be changed with `SUBS_ASR_EN`, `SUBS_ASR_ZH`, `SUBS_MT=opus` and `SUBS_THREADS`.
+- The code: `tools/subgen.py` (speech + translation), `tools/subs-core.mjs` (download, worker, storage), `tools/subs-service.mjs` (the background queue in `npm run dev`), `tools/subs-lib.mjs` (tap-able lines), `js/subs.js` and `js/cards/video.js` (the app side).
+
+## Getting YouTube content in, reliably
+
+- `data/youtube.json` holds about 2,400 videos (over half of them Shorts) from 43 channels: about 400 Mandarin videos from native channels (street interviews, food, vlogs, mini-dramas, Peppa Pig), about 370 from learner channels spoken in Mandarin, about 240 edutainment and about 1,350 English ones on your interests (kind `english`, always shown with Chinese subtitles). Each one was checked with YouTube's oEmbed endpoint to confirm it exists and allows embedding. Videos over an hour are left out.
+- The daily GitHub Action is the only writer of `data/youtube.json`. `npm run refresh` / `node tools/refresh-youtube.mjs --deep` only change your local copy (a preview); when subtitles are next sent, GitHub's copy replaces it (yours is kept in `.cache/youtube.local.json`). `--offline` re-applies `tools/channels.json` to the stored library without any network.
+- To add or remove channels, edit `tools/channels.json`. Each entry has a level, kind and topics. Pick channels where people talk: the subtitles come from speech recognition on the audio, so music-only videos get skipped (a channel can be marked `"speech": false` or `"lang": "yue"` to skip it).
+- **Interactive subtitles for any YouTube video:** in **＋ Add**, paste the link. Your PC makes ShuaShua's own subtitles for it (with `npm run dev` running) and it joins the feed once they exist. You can also paste a `.srt`/`.vtt` file of your own; the app converts it to tap-able hanzi and pinyin subtitles synced to the video. Pinyin comes from [pinyin-pro](https://github.com/zh-lx/pinyin-pro), loaded from jsDelivr the first time you import, then cached.
+- **Instagram** reels embed via Instagram's own embed page. Instagram can't be synced the way YouTube can, so an optional transcript shows as tap-able lines under the reel.
+
+## Reel footage
+
+The 配音 reels use openly licensed Wikimedia Commons videos, hot-linked as Commons transcodes (480p WebM, with an H.264 fallback) and credited on each card. They only download while the reel is on screen and loop a 45-second window at most. Searches and pinned files are in `tools/video-queries.json` (`{ "file": "File:…", "t": 15 }` pins a file and skips a slow intro). Run `node tools/fetch-videos.mjs` after changing them. The scripts are in `data/reels.js`, written to match each clip; after editing, run `npm run validate` and `npm run audio`.
+
+## Photos
+
+Story and fact backgrounds and picture cards use openly licensed Wikimedia Commons photos, found through the Openverse API and hot-linked with a credit line on each card. Search terms are in `tools/image-queries.json`; every pick was checked by eye. To swap a photo, change its query or add `{ "pick": 1 }` / `{ "skip": true }` in `tools/image-overrides.json`, then run `node tools/fetch-images.mjs`.
+
+## Reset
+
+The ↻ button at the top of the feed (also in Settings → Refresh & reset):
+- 🔀 **Fresh feed:** shuffle a new set of cards.
+- 🧹 **Reset the algorithm:** forget what you've seen, liked and skipped; keeps your words and interests.
+- 🎯 **Redo setup:** pick your level and interests again; keeps your words.
+- 🗑️ **Reset everything.**
+
+Anything but the fresh feed can be undone with Settings → Undo reset.
+
+## Adding your own lessons
+
+Content lives in `data/*.js` in a small format where every word carries its pinyin:
+
+```
+A: 我[wǒ] 想[xiǎng] 吃[chī] 火锅[huǒ guō|hotpot]！ = I want hotpot!
+```
+
+- A line can start with a speaker (`A:`), and ` = ` starts the English.
+- Write one pinyin syllable per character.
+- `|gloss` is optional for dictionary words. `|@Name` marks a name, which is never tracked as vocabulary.
+- After editing, run `npm run validate`. It checks syllable and character alignment, valid pinyin, 一/不 tone sandhi, and any word without a meaning.
+
+## Project layout
+
+```
+index.html, css/app.css     app shell + styles (dark/light, phone/desktop)
+js/main.js                  layout, routing, keyboard, side panel
+js/feed.js                  snap-scrolling feed, dwell tracking
+js/recommender.js           the algorithm (pure, testable)
+js/skills.js                per-skill accuracy → weak-skill practice + difficulty
+js/knowledge.js             word model + spaced repetition (pure)
+js/content.js, text.js      content loading, glossary, word index
+js/cards/*                  card types (clip, video, quiz, speak, …)
+js/views/*                  setup, words, review, progress, settings, add
+js/tts.js, voices.js         recorded neural voices + device-voice fallback
+js/speech.js, pitch.js      speech checks, tone curves
+js/images.js, cards/picture.js   photos, reel footage, picture cards
+js/subs.js                  loads the subtitles shown under videos (data/subs/)
+js/cards/drills.js          listening, speed-round and measure-word drills
+audio/                      pre-recorded lesson audio (npm run audio)
+data/                       dictionary, lessons, reels, measure words, YouTube library
+tools/                      dev server (+ automatic subtitles), setup, YouTube refresher, footage fetcher, validator, tests
+```
+
+`npm test` runs the unit tests: pinyin, parsing, spaced repetition, simulated sessions through the recommender (including the TikTok-style mix), the skill model, the drills, speech scoring, and pitch detection on synthetic audio.
+
+## Privacy
+
+Everything you do is saved only in this browser's localStorage. Videos load from YouTube or Instagram. The 🎤 speech check uses your browser's speech recognition; in Chrome and Edge that is processed in their cloud. The record-and-compare mode and the tone curve never leave the device.
