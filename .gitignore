@@ -9,3 +9,6 @@ __pycache__/
 *.pyc
 .env
 data/subs/*.tmp
+data/cedict.tmp-*/
+audio/x/*.part
+data/*.tmp

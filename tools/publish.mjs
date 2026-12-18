@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Send new subtitles to your GitHub repo, so the deployed site — the one on your phone — gets them a
-// minute later. Only the subtitle files (data/subs) are committed: your code changes are left alone
+// minute later. Only data made on this PC is committed — the subtitle files (data/subs), plus the full
+// dictionary (data/cedict) and word recordings (data/audio-more.json, audio/x) once they exist: your code changes are left alone
 // (use `npm run deploy` for those) and data/youtube.json belongs to the daily GitHub job, which is the
 // only thing that writes it (so the two can never clash).
 //   npm run publish
@@ -19,6 +20,11 @@ import { fileURLToPath } from 'node:url';
 import { ROOT } from './subs-core.mjs';
 
 export const SUBS = 'data/subs';
+/**
+ * Also made on this PC and sent along: the full dictionary (tools/build-dict.mjs) and recordings of words made
+ * on demand (tools/say.mjs). Like the subtitles, they're data the phone needs — never code.
+ */
+export const EXTRA = ['data/cedict', 'data/audio-more.json', 'audio/x'];
 export const LIBRARY_FILE = 'data/youtube.json'; // written by the daily GitHub job (npm run refresh makes a local-only copy)
 
 /** Settings that make git unable to ask or pop up anything: nobody is there to answer. */
@@ -299,14 +305,20 @@ async function sendSubtitles({ message = null, root = ROOT, lookup } = {}) {
   const bad = await badSubtitles(root);
   if (bad) return { ok: false, kind: 'invalid', detail: `a subtitle file failed the check (${bad}) — run: npm run validate`, site: info.site };
   await ensureNoreplyIdentity(git, info, lookup);
-  // Subtitle files only. (data/youtube.json is the daily job's; code goes out with `npm run deploy`.) A *.tmp
-  // there would be a save caught mid-write: never stage it.
-  await git(['add', '--', SUBS, `:(exclude)${SUBS}/*.tmp`]);
-  const staged = (await git(['diff', '--cached', '--name-only', '--', SUBS])).out.split('\n').map((s) => s.trim()).filter(Boolean);
+  // Subtitle files, plus the dictionary and word recordings once they exist (git refuses a path that isn't there at
+  // all). Nothing else: data/youtube.json is the daily job's and code goes out with `npm run deploy`. A *.tmp or
+  // *.part file is a save caught mid-write: never staged.
+  const paths = [SUBS, ...EXTRA.filter((p) => existsSync(path.join(root, p)))];
+  await git(['add', '--', ...paths, `:(exclude)${SUBS}/*.tmp`, ':(exclude)audio/x/*.part', ':(exclude)data/*.tmp']);
+  const staged = (await git(['diff', '--cached', '--name-only', '--', ...paths])).out.split('\n').map((s) => s.trim()).filter(Boolean);
   const files = staged.filter((f) => /^data\/subs\/[\w-]{11}\.json$/.test(f)).length;
   const committed = staged.length > 0;
   if (committed) {
-    const c = await git(['commit', '-m', message || (files ? `subtitles: ${plural(files, 'video')} updated` : 'subtitles: index updated'), '--', SUBS]);
+    const subsMsg = files ? `subtitles: ${plural(files, 'video')} updated` : staged.some((f) => f.startsWith(`${SUBS}/`)) ? 'subtitles: index updated' : '';
+    const words = staged.filter((f) => /^audio\/x\/\w+\.mp3$/.test(f)).length;
+    const extras = [staged.some((f) => f.startsWith('data/cedict/')) && 'dictionary', words && plural(words, 'word recording')].filter(Boolean).join(' + ');
+    const auto = subsMsg && extras ? `${subsMsg} (+ ${extras})` : subsMsg || `voices: ${extras || 'recordings list updated'}`;
+    const c = await git(['commit', '-m', message || auto, '--', ...paths]);
     if (c.code !== 0) return { ok: false, detail: `commit failed: ${last(c.out)}` };
   }
   // Nothing new here, but an earlier send may have failed and left its commit behind: that still has to go.
@@ -319,7 +331,9 @@ async function sendSubtitles({ message = null, root = ROOT, lookup } = {}) {
   const push = await pushHead(git, info.branch);
   if (!push.ok) return failure(push.kind, push.out);
   const note = cu.notes.length ? ` (${cu.notes.join('; ')})` : '';
-  const sent = committed
+  const sent = committed && !files && staged.some((f) => !f.startsWith(`${SUBS}/`))
+    ? `sent ${staged.some((f) => f.startsWith('data/cedict/')) ? 'the dictionary' : 'new word recordings'}${waiting > 1 ? ` and ${plural(waiting - 1, 'earlier commit')}` : ''}`
+    : committed
     ? `sent ${plural(files, 'subtitle file')}${waiting > 1 ? ` and ${plural(waiting - 1, 'earlier commit')}` : ''}`
     : `sent ${waiting === null ? 'the commits that were waiting' : plural(waiting, 'waiting commit')}`;
   return { ok: true, files, detail: `${sent} — your phone gets them in a minute or two${note}`, site: info.site };

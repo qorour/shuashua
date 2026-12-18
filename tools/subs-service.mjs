@@ -20,6 +20,7 @@ import {
   ID_RE, LIBRARY, DEFAULT_YTDLP, LOG_FILE, REAL_SUBS_DIR, CACHE_DIR,
 } from './subs-core.mjs';
 import { publish, gitInfo } from './publish.mjs';
+import { wordLookup } from './build-dict.mjs';
 
 const PAUSE_MS = 10 * 60e3;
 const MAX_WISHES = 120; // ids the app may ask for at once
@@ -69,6 +70,22 @@ export async function createSubsService({
     }
   }
   await store.load();
+
+  /**
+   * Names the word splitter cut into single characters (沃 尔 玛) are joined in the subtitles already made, once the
+   * full dictionary is here: at start-up, and again when `npm run dev` has just built it. Cheap (no models).
+   */
+  async function rejoinNames() {
+    const lookup = wordLookup();
+    if (!lookup || store.readOnly) return 0;
+    const n = await store.rejoin(lookup, { skip: (id) => current?.id === id });
+    if (n) {
+      await store.save();
+      sinceAutoPublish++;
+      log(`joined split-up names (沃 尔 玛 → 沃尔玛) in ${n} subtitle file${n === 1 ? '' : 's'}`);
+    }
+    return n;
+  }
 
   let lib = null;
   let libMtime = 0;
@@ -286,12 +303,16 @@ export async function createSubsService({
     maybeUpdate();
     loop().catch((err) => log(`subtitle worker stopped: ${err.message}`));
   }
+  rejoinNames().catch((err) => log(`couldn't join split-up names: ${err.message}`));
 
   const avg = () => (times.length ? times.reduce((a, b) => a + b, 0) / times.length : null);
   return {
     dir,
     request,
     want,
+    /** Something else to send to GitHub (a new word recording, the dictionary): goes out with the next send. */
+    noteChange() { sinceAutoPublish++; },
+    rejoinNames,
     async publishNow() { return (await maybePublish(true)) || { ok: false, detail: (await gitInfo()).remote ? 'publishing is switched off' : 'no GitHub repo connected yet — run: npm run deploy' }; },
     async setConfig(patch) { if (typeof patch.autoPublish === 'boolean') config.autoPublish = patch.autoPublish; await saveConfig(); return config; },
     async info() { const g = await gitInfo(); return { ...g, ...(g.remote ? { remote: stripLogin(g.remote) } : {}), autoPublish: config.autoPublish, lastPublish: lastPublish.result ? { ...lastPublish.result, at: lastPublish.at } : null }; },

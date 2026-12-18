@@ -9,6 +9,7 @@ import { parseLine } from './text.js';
 const INDEX = {}; // vid → { l: 'en' | 'zh', n, lv: [hsk1, hsk2, hsk3, 4+], w: 'words it uses', win? }
 let NONE = {}; // vid → time we learned it has no speech (so no subtitles are possible)
 let server = null; // the dev server's subtitle status, when the app is served by `npm run dev`
+let sayOn = false; // the dev server can record words on demand (tools/say.mjs; never on the deployed site)
 
 /** A subtitle file with almost no speech in it (a couple of words) is as good as none. */
 export const MIN_SUB_WORDS = 15;
@@ -62,6 +63,8 @@ export async function refreshSubsIndex() {
 export async function serverStatus() {
   const st = await fetch('api/status', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   server = st?.app === 'shuashua' && st.subs?.enabled ? st.subs : st?.app === 'shuashua' ? { ...st.subs, enabled: false } : null;
+  // Off while recording keeps failing (no internet): taps then go straight to the next way of saying it.
+  sayOn = Boolean(st?.app === 'shuashua' && st.say?.enabled && !st.say.failing);
   return server;
 }
 
@@ -84,6 +87,16 @@ export const wantSubs = (vids, level, custom = []) => (server?.enabled
 /** Send new subtitles to GitHub now (→ the site on your phone). */
 export const publishSubs = () => post('api/publish', {});
 export const setServerConfig = (patch) => post('api/config', patch);
+/** Can the PC record a word right now? */
+export const canRecord = () => sayOn;
+/** Have the PC record `text` with the voice for `code` → { f: 'x/<id>' } (play audio/<f>.mp3), or null. */
+export async function recordSpeech(text, code = 'w') {
+  if (!sayOn) return null;
+  const r = await post('api/say', { text, code });
+  if (r?.ok && typeof r.f === 'string' && /^x\/[0-9a-f]{12}$/.test(r.f)) return { f: r.f };
+  if (r && !r.ok && /couldn't record|isn't working/.test(r.detail || '')) sayOn = false; // offline: stop asking until the next status check
+  return null;
+}
 export const deployInfo = () => fetch('api/deploy', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
 export const subsInfo = (vid) => INDEX[vid] || null;

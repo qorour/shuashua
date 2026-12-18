@@ -1,19 +1,20 @@
 // Offline support. App files: network first (always fresh when online), cached copy when
-// offline. Fonts + the pinyin library: cache first. YouTube/Instagram: never cached.
+// offline. Fonts + the pinyin library: cache first. YouTube/Instagram: never cached. The full
+// dictionary (data/cedict/NN.json) and word recordings (audio/…) are kept as they're used, like any app file.
 // SHELL must list every file the app needs to start offline: every module reachable from js/main.js
 // by an import, every data/*.js and data/*.json (tools/tests/ui.test.mjs fails when one is missing).
 // Bump CACHE whenever this list changes, so phones drop the old copies.
-const CACHE = 'shuashua-v8';
+const CACHE = 'shuashua-v9';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './icons/icon.svg',
   './js/main.js', './js/ui.js', './js/store.js', './js/tts.js', './js/feed.js', './js/content.js', './js/text.js', './js/pinyin.js',
   './js/dict.js', './js/knowledge.js', './js/recommender.js', './js/render.js', './js/wordsheet.js', './js/speech.js', './js/pitch.js',
-  './js/youtube.js', './js/importer.js', './js/voices.js', './js/images.js', './js/skills.js', './js/subs.js', './js/cards/picture.js', './js/cards/drills.js',
+  './js/youtube.js', './js/cedict.js', './js/importer.js', './js/voices.js', './js/images.js', './js/skills.js', './js/subs.js', './js/cards/picture.js', './js/cards/drills.js',
   './js/cards/index.js', './js/cards/base.js', './js/cards/player.js', './js/cards/clip.js', './js/cards/lesson.js', './js/cards/video.js',
   './js/cards/interactive.js', './js/cards/speak.js', './js/cards/supply.js',
   './js/views/onboarding.js', './js/views/words.js', './js/views/review.js', './js/views/me.js', './js/views/settings.js', './js/views/add.js',
   './data/dict.js', './data/clips.js', './data/reels.js', './data/measure.js', './data/series.js', './data/facts.js', './data/grammar.js', './data/slang.js', './data/hanzi.js', './data/idioms.js',
-  './data/youtube.json', './data/audio.json', './data/images.json', './data/videos-cc.json', './data/subs/index.json',
+  './data/youtube.json', './data/audio.json', './data/audio-more.json', './data/images.json', './data/videos-cc.json', './data/subs/index.json',
 ];
 
 self.addEventListener('install', (e) => {

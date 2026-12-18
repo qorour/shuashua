@@ -18,9 +18,13 @@ import { createSubsService } from '../subs-service.mjs';
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 const FAKE_YTDLP = here('./fake-ytdlp.mjs');
 const FAKE_GEN = [process.execPath, here('./fake-subgen.mjs')];
+const FAKE_TTS = [process.execPath, here('./fake-edge-tts.mjs')];
 const TOOLS = here('..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmp = (name) => fs.mkdtemp(path.join(os.tmpdir(), `shuashua-${name}-`));
+// The full dictionary joins split-up names in subtitles (tools/build-dict.mjs wordLookup). On a PC where it's built
+// that would change what these tests expect, so here (and in the servers they start) it's never there.
+process.env.CEDICT_DIR = path.join(os.tmpdir(), 'shuashua-tests-no-dictionary');
 const until = async (cond, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await cond()) return true; await sleep(30); } return false; };
 const pinyinLib = await import('pinyin-pro');
 const library = JSON.parse(await fs.readFile(core.LIBRARY, 'utf8'));
@@ -705,11 +709,13 @@ const freePort = () => new Promise((resolve) => { const s = net.createServer().l
 const lanAddress = () => Object.values(os.networkInterfaces()).flat().find((n) => n && (n.family === 'IPv4' || n.family === 4) && !n.internal)?.address;
 
 /** Start tools/serve.mjs (with the stand-ins and a temp subtitle folder). → { port, dir, stop() } */
-async function startServer(env = {}) {
+async function startServer(env = {}, { seed = null } = {}) {
   const port = await freePort();
   const dir = await tmp('serve');
+  if (seed) await seed(dir);
+  // DICT=off: never download the real dictionary; recordings go to the stand-in edge-tts and a temp folder.
   const child = spawn(process.execPath, [path.join(TOOLS, 'serve.mjs'), '--subs'], {
-    env: { ...process.env, ...fakeEnv(), PORT: String(port), YTDLP: FAKE_YTDLP, SUBGEN: FAKE_GEN.join(' '), SUBS_DIR: dir, SUBS_BACKGROUND: 'off', ...env },
+    env: { ...process.env, ...fakeEnv(), PORT: String(port), YTDLP: FAKE_YTDLP, SUBGEN: FAKE_GEN.join(' '), SUBS_DIR: dir, SUBS_BACKGROUND: 'off', DICT: 'off', EDGE_TTS: FAKE_TTS.join(' '), SAY_DIR: path.join(dir, 'say-x'), SAY_INDEX: path.join(dir, 'audio-more.json'), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';
@@ -818,6 +824,55 @@ test('server: serves only inside its folders, never hidden files, and only on th
     assert.equal((await post(open.port, '/api/publish', {}, {}, { ip: lan, host: `${lan}:${open.port}` })).status, 403);
     assert.equal((await call(open.port, '/api/deploy', { ip: lan, host: `${lan}:${open.port}` })).status, 403);
   } finally { await open.stop(); }
+});
+
+test('server: at start-up, names cut into single characters in saved subtitles are joined with the dictionary', async () => {
+  const { writeDict } = await import('../build-dict.mjs');
+  const dictDir = path.join(await tmp('dict'), 'cedict');
+  await writeDict('沃爾瑪 沃尔玛 [Wo4 er3 ma3] /Walmart, Wal-Mart (retailer)/\n', dictDir);
+  const line = '我[wǒ] 去[qù] 沃[wò] 尔[ěr] 玛[mǎ]';
+  const rec = { v: 2, vid: english[0], lang: 'en', src: 'gen', stats: { n: 20, lv: [20, 0, 0, 0], w: '' }, cues: Array.from({ length: 5 }, (_, i) => [i * 2, i * 2 + 2, line, 'I go to Walmart']) };
+  const s = await startServer({ CEDICT_DIR: dictDir }, {
+    seed: async (dir) => {
+      await fs.writeFile(path.join(dir, `${english[0]}.json`), JSON.stringify(rec));
+      await fs.writeFile(path.join(dir, 'index.json'), JSON.stringify({ v: 3, videos: { [english[0]]: { l: 'en', n: 20, lv: [20, 0, 0, 0], w: '' } }, none: {} }));
+    },
+  });
+  try {
+    assert.ok(await until(() => /joined split-up names .* in 1 subtitle file/.test(s.out()), 10000), s.out());
+    const saved = JSON.parse(await fs.readFile(path.join(s.dir, `${english[0]}.json`), 'utf8'));
+    assert.equal(saved.cues[0][2], '我[wǒ] 去[qù] 沃尔玛[Wò ěr mǎ|@Walmart]');
+    assert.equal(saved.cues[0][3], 'I go to Walmart');
+    assert.ok(await until(async () => JSON.parse(await fs.readFile(path.join(s.dir, 'index.json'), 'utf8')).videos[english[0]].n === 15, 5000), 'the index has the new word count');
+  } finally { await s.stop(); await fs.rm(path.dirname(dictDir), { recursive: true, force: true }); }
+});
+
+test('server: records a word that has no recording, serves it, and lists it for the app', async () => {
+  const s = await startServer();
+  try {
+    const st = await call(s.port, '/api/status');
+    assert.equal(st.json.say.enabled, true);
+    assert.equal((await call(s.port, '/api/say', { method: 'POST', body: { text: '学习' }, headers: { 'Content-Type': 'application/json' } })).status, 403, 'the X-ShuaShua header is required');
+    const r = await post(s.port, '/api/say', { text: '学习', code: 'w' });
+    assert.equal(r.status, 200, r.raw);
+    assert.match(r.json.f, /^x\/[0-9a-f]{12}$/);
+    const mp3 = await call(s.port, `/audio/${r.json.f}.mp3`);
+    assert.equal(mp3.status, 200);
+    assert.match(mp3.raw, /fake mp3 for 学习/);
+    const list = await call(s.port, '/data/audio-more.json');
+    assert.deepEqual(list.json.items['w|学习'], { f: r.json.f });
+    assert.equal((await post(s.port, '/api/say', { text: 'hello' })).status, 400, 'only Chinese');
+    assert.equal((await post(s.port, '/api/say', { text: '学习', code: 'nope' })).status, 400);
+    assert.equal((await call(s.port, '/api/status')).json.say.made, 1);
+  } finally { await s.stop(); }
+  // edge-tts can't reach the internet: a quick 503, and the status says so (the app then stops asking for a while)
+  const off = await startServer({ FAKE_TTS_FAIL: '1' });
+  try {
+    const r = await post(off.port, '/api/say', { text: '学习' });
+    assert.equal(r.status, 503);
+    assert.equal(r.json.ok, false);
+    assert.ok((await call(off.port, '/api/status')).json.say.failing);
+  } finally { await off.stop(); }
 });
 
 test('server: works from a folder with spaces and non-ASCII characters in its name', async () => {

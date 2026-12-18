@@ -5,6 +5,7 @@
 import { tokenize } from '../js/importer.js';
 import { parseLine } from '../js/text.js';
 import { wordLevel, glossary, dict } from '../js/content.js';
+import { isValidSyllable } from '../js/pinyin.js';
 
 const HAN = /[㐀-鿿]/;
 const HAN_G = /[㐀-鿿]/g;
@@ -40,9 +41,75 @@ export function tidyEnglish(en) {
     .replace(/\bi\b/g, 'I').replace(/\bi'(m|ll|ve|d)\b/g, (m, x) => `I'${x}`);
 }
 
-/** Tokens → the app's line format (same as data/*.js): 视频[shì pín] 很[hěn] 好看[hǎo kàn]。 */
+const cleanGloss = (g) => String(g || '').replace(/[[\]|]/g, ' ').replace(/\s+/g, ' ').trim();
+/** Tokens → the app's line format (same as data/*.js): 视频[shì pín] 很[hěn] 好看[hǎo kàn]。 沃尔玛[Wò ěr mǎ|@Walmart] */
 export function toLine(tokens) {
-  return tokens.map((t) => (t.t === 'w' ? `${t.zh}[${t.py.join(' ')}]` : t.text.replace(/[[\]|=]/g, ' '))).join(' ').replace(/\s+/g, ' ').trim();
+  return tokens.map((t) => {
+    if (t.t !== 'w') return t.text.replace(/[[\]|=]/g, ' ');
+    const g = t.name ? `|@${cleanGloss(t.gloss)}` : t.gloss ? `|${cleanGloss(t.gloss)}` : '';
+    return `${t.zh}[${t.py.join(' ')}${g}]`;
+  }).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/** "Walmart, Wal-Mart (retailer); …" → "Walmart": what a name sheet shows. */
+const englishName = (g) => cleanGloss(String(g || '').split(/[;/]/)[0].replace(/\([^)]*\)/g, '').split(',')[0]).slice(0, 40);
+const JOIN_MAX = 8; // characters
+
+/**
+ * The word splitter doesn't know most foreign names, so it cuts them into single characters: 沃 尔 玛, 阿 富 汗.
+ * With the full dictionary (lookup(word) → [{ p, g, name }], CC-CEDICT) such runs of one-character words are joined
+ * back into the word they spell. A name (capitalised pinyin in the dictionary) becomes a name token — shown with its
+ * English name, never tracked as vocabulary — unless it's in the built-in word list (中国 stays a word to learn).
+ * Careful about real sentences: 我 爱 你 is in the dictionary as a phrase, but three words you know stay three
+ * words; an ordinary word is only joined when most of its characters mean little on their own (葡 萄 → 葡萄).
+ */
+export function joinSplitWords(tokens, lookup) {
+  if (typeof lookup !== 'function') return tokens;
+  const single = (t) => t?.t === 'w' && [...t.zh].length === 1 && !t.name && !t.gloss;
+  const known = (c) => dict.lookup(c).length > 0;
+  const out = [];
+  for (let i = 0; i < tokens.length;) {
+    if (!single(tokens[i]) || !single(tokens[i + 1])) { out.push(tokens[i]); i++; continue; }
+    let run = i;
+    while (run < tokens.length && single(tokens[run])) run++;
+    let hit = null;
+    for (let j = Math.min(run, i + JOIN_MAX); j >= i + 2 && !hit; j--) {
+      const chars = tokens.slice(i, j).map((t) => t.zh);
+      const zh = chars.join('');
+      let entries = [];
+      try { entries = lookup(zh) || []; } catch { entries = []; }
+      if (!entries.length) continue;
+      const knownCount = chars.filter(known).length;
+      // Only a name when the dictionary has nothing else for it (小米 is millet before it's Xiaomi).
+      const name = entries.every((e) => e.name) ? entries[0] : null;
+      const ok = name ? chars.length >= 3 || knownCount < chars.length : knownCount * 2 < chars.length;
+      if (!ok) continue;
+      const builtIn = dict.lookup(zh).length > 0;
+      const sense = (name && !builtIn ? name : entries.find((e) => !e.name)) || entries[0];
+      const dictSyl = String(sense.p || '').split(' ').filter(Boolean);
+      // A name's reading comes from the dictionary (the splitter guesses each character on its own); a word keeps
+      // the reading from the sentence.
+      const py = name && !builtIn && dictSyl.length === chars.length && dictSyl.every(isValidSyllable) ? dictSyl : tokens.slice(i, j).flatMap((t) => t.py);
+      hit = { j, tok: { t: 'w', zh, py, gloss: name && !builtIn ? englishName(sense.g) || null : null, name: Boolean(name && !builtIn) } };
+    }
+    if (hit) { out.push(hit.tok); i = hit.j; } else { out.push(tokens[i]); i++; }
+  }
+  return out;
+}
+
+/** A stored record with its split-up names joined (see joinSplitWords). → the new record, or null if nothing changed. */
+export function rejoinRecord(rec, lookup) {
+  if (!rec?.cues?.length || typeof lookup !== 'function') return null;
+  let changed = false;
+  const cues = rec.cues.map((c) => {
+    if (!Array.isArray(c) || typeof c[2] !== 'string') return c;
+    const tokens = parseLine(c[2]);
+    const joined = joinSplitWords(tokens, lookup);
+    if (joined.length === tokens.length) return c;
+    changed = true;
+    return [c[0], c[1], toLine(joined), ...c.slice(3)];
+  });
+  return changed ? { ...rec, cues, stats: statsFor(cues) } : null;
 }
 
 /**
@@ -84,11 +151,12 @@ const cleanWin = (win) => (Array.isArray(win) && win.length === 2 && win.every(N
  * when it isn't worth showing: fewer than MIN_CUES lines, too few different characters or words, or
  * mostly one word repeated. gen = which models made it ({ asr, mt }). win = [start, end] when only
  * the best part of a long video was subtitled; cue times stay absolute (seconds into the video).
+ * lookup = the full dictionary (tools/build-dict.mjs wordLookup), to join names the word splitter cut up.
  */
-export function recordFromCues(vid, lang, cues, pinyinLib, gen = null, win = null) {
+export function recordFromCues(vid, lang, cues, pinyinLib, gen = null, win = null, lookup = null) {
   const w = cleanWin(win);
   const out = (cues || []).filter((c) => HAN.test(c?.zh || '')).slice(0, 200)
-    .map((c) => [Math.round(c.start * 100) / 100, Math.round(c.end * 100) / 100, toLine(tokenize(tidyLine(cleanText(c.zh, true)), pinyinLib)), tidyEnglish(cleanText(c.en || ''))])
+    .map((c) => [Math.round(c.start * 100) / 100, Math.round(c.end * 100) / 100, toLine(joinSplitWords(tokenize(tidyLine(cleanText(c.zh, true)), pinyinLib), lookup)), tidyEnglish(cleanText(c.en || ''))])
     .filter((c) => /\[/.test(c[2]) && c[1] > c[0] && !isRepeatedLine(c[2]) && (!w || (c[0] >= w[0] - 0.5 && c[1] <= w[1] + 0.5)));
   if (out.length < MIN_CUES) return null;
   if (new Set(out.map((c) => c[2]).join('').match(HAN_G)).size < MIN_DISTINCT_HAN) return null;

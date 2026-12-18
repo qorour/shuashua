@@ -573,6 +573,77 @@ test('video card: a word tap on a video you paused yourself does not start it la
   });
 });
 
+test('video card: an English video shows pinyin over every word and what they\'re saying in English; EN switches it', async () => {
+  await withCards(async ({ app, clock }) => {
+    const video = libVideo({ subInfo: { l: 'en', n: 30 }, subs: [cue(0, 5, '我[wǒ] 想[xiǎng] 吃[chī]', 'I wanna eat')] });
+    const card = videoCard(app, { type: 'video', video });
+    await show(card, app);
+    const p = FakePlayer.last;
+    p.ready();
+    p.t = 1;
+    clock.tick(200);
+    assert.ok(q(card, '.vsubs .zh-line')._classes.has('py-all'), 'pinyin over every word');
+    assert.equal(q(card, '.vsubs .en-line')?.textContent, 'I wanna eat', 'the English line, on a vertical English video too');
+    const en = q(card, '.en-toggle');
+    assert.ok(en, 'an EN button on the video');
+    assert.equal(en.getAttribute('aria-pressed'), 'true');
+    click(en);
+    assert.equal(app.state.settings.vidEnglish, 'off');
+    assert.equal(en.getAttribute('aria-pressed'), 'false');
+    assert.equal(q(card, '.vsubs .en-line'), null, 'gone at once, the video keeps playing');
+    assert.equal(p.state, 1);
+    click(en);
+    assert.equal(app.state.settings.vidEnglish, 'show');
+    assert.ok(q(card, '.vsubs .en-line'));
+    app.state.settings.vidEnglish = 'blur';
+    card.refresh();
+    assert.ok(q(card, '.vsubs .en-line')._classes.has('en-blur'), 'Tap = blurred until tapped');
+    // English videos never say the Chinese word: no "hear it in the video"
+    assert.equal(card.hearWord('想'), null);
+  });
+});
+
+test('video card: "Hear it in the video" plays the line with the word while the sheet stays open, then holds again', async () => {
+  await withCards(async ({ app, clock }) => {
+    const video = libVideo({ short: false, dur: 40, subs: [cue(0, 5), cue(5, 9, '你[nǐ] 好[hǎo]', 'Hi'), cue(10, 14, '饺子[jiǎo zi]', 'Dumplings')] });
+    const card = videoCard(app, { type: 'video', video });
+    await show(card, app);
+    const p = FakePlayer.last;
+    p.ready();
+    p.t = 6;
+    clock.tick(200);
+    click(q(card, '.vsubs .w')); // tap 你: paused for the sheet
+    fakeDocument.body.append(new FEl('div'));
+    fakeDocument.body.children[0]._classes.add('sheet-back');
+    await flush();
+    assert.equal(card.hearWord('不在'), null, 'a word no line has');
+    const hear = card.hearWord('你');
+    assert.equal(typeof hear, 'function');
+    p.calls.length = 0;
+    hear();
+    assert.deepEqual(p.calls, ['seek:4.85', 'play'], 'from just before the line on screen');
+    assert.equal(p.state, 1, 'the open sheet doesn\'t stop it this time');
+    p.t = 8;
+    clock.tick(200);
+    assert.equal(p.state, 1, 'still saying it');
+    p.t = 9.3;
+    clock.tick(200);
+    assert.equal(p.calls.at(-1), 'pause', 'the line is over: waits for the sheet again');
+    assert.ok(card.el.classList.contains('v-paused'));
+    // a piece of a longer word ("Made of" in the sheet) finds the line it's in
+    p.calls.length = 0;
+    card.hearWord('饺')();
+    assert.deepEqual(p.calls, ['seek:9.85', 'play']);
+    p.t = 14.3;
+    clock.tick(200);
+    assert.equal(p.calls.at(-1), 'pause');
+    fakeDocument.body.replaceChildren(); // sheet closed: carries on
+    await flush();
+    assert.equal(p.calls.at(-1), 'play');
+    assert.equal(p.state, 1);
+  });
+});
+
 test('video card: refresh() redraws the subtitles and transcript without touching the player', async () => {
   await withCards(async ({ app, clock }) => {
     const video = libVideo({ transcript: [{ tokens: parseLine('你[nǐ] 好[hǎo]'), en: 'Hello' }] });
@@ -585,13 +656,14 @@ test('video card: refresh() redraws the subtitles and transcript without touchin
     const line = q(card, '.vsubs .zh-line');
     const trLine = q(card, '.vtranscript .zh-line');
     assert.ok(line && trLine);
-    assert.ok(line._classes.has('py-smart'));
-    app.state.settings.pinyin = 'all';
+    assert.ok(line._classes.has('py-all'), 'videos have pinyin over every word unless you change it');
+    app.state.settings.pinyin = 'off'; // the general setting (lessons) doesn't touch videos…
+    app.state.settings.vidPinyin = 'smart'; // …"Pinyin on videos" does
     app.state.settings.english = 'show';
     card.refresh();
-    assert.ok(q(card, '.vsubs .zh-line')._classes.has('py-all'), 'the line on screen follows the new setting');
+    assert.ok(q(card, '.vsubs .zh-line')._classes.has('py-smart'), 'the line on screen follows the new setting');
     assert.notEqual(q(card, '.vtranscript .zh-line'), trLine, 'and so does the transcript');
-    assert.ok(q(card, '.vtranscript .zh-line')._classes.has('py-all'));
+    assert.ok(q(card, '.vtranscript .zh-line')._classes.has('py-smart'));
     assert.equal(p.destroyed, false);
     assert.equal(FakePlayer.all.length, 1);
     assert.equal(p.state, 1, 'still playing');

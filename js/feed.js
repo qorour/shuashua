@@ -383,7 +383,8 @@ export class Feed {
         e.stopPropagation();
         if (card) {
           card.signals.lookups++;
-          openWord(this.app, w._tok, { itemId: card.spec.item?.id, onLookup: (zh) => card.looked.add(zh) });
+          // A video in Mandarin can play the moment the word is said (card.hearWord).
+          openWord(this.app, w._tok, { itemId: card.spec.item?.id, onLookup: (zh) => card.looked.add(zh), hear: card.hearWord ? (zh) => card.hearWord(zh) : null });
         } else openWord(this.app, w._tok);
         return;
       }

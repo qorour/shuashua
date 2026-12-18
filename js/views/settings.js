@@ -35,8 +35,10 @@ export function renderSettings(app, root) {
   const voiceInfo = h('small.muted');
   app.tts.ready.then((vs) => {
     voiceSel.replaceChildren(h('option', { value: '' }, 'Best available'), ...vs.map((v) => h('option', { value: v.voiceURI, selected: v.voiceURI === s.voiceURI }, `${v.name} (${v.lang})`)));
-    const device = vs.length ? `${vs.length} device voice${vs.length > 1 ? 's' : ''}${app.tts.roboticOnly ? ' (robotic — only used for your own pasted text)' : ''}` : 'no device voice';
-    voiceInfo.textContent = app.tts.hasRecorded ? `Lessons use recorded neural voices (Xiaoxiao, Yunxi…). Your pasted text uses: ${device}.` : vs.length ? device : 'No Mandarin voice found — see "No Chinese voice?" below.';
+    const device = vs.length ? `${vs.length} device voice${vs.length > 1 ? 's' : ''}${app.tts.roboticOnly ? ' (robotic — never used unless you pick it here)' : ''}` : 'no device voice';
+    voiceInfo.textContent = app.tts.hasRecorded
+      ? `Lessons use recorded neural voices (Xiaoxiao, Yunxi…). A word with no recording gets one from your PC the first time you tap it (while npm run dev runs); otherwise: ${device}.`
+      : vs.length ? device : 'No Mandarin voice found — see "No Chinese voice?" below.';
   });
   const rate = h('input', { type: 'range', min: '0.5', max: '1.2', step: '0.05', value: String(s.rate), 'aria-label': 'Speech speed', oninput: (e) => { s.rate = Number(e.target.value); rateOut.textContent = `${Math.round((s.rate / 0.9) * 100)}%`; }, onchange: () => changed() });
   const rateOut = h('output', `${Math.round((s.rate / 0.9) * 100)}%`);
@@ -157,6 +159,8 @@ export function renderSettings(app, root) {
     h('section.panel', h('h2', 'Subtitles & display'),
       row('Pinyin', 'Smart = only over words you don\'t know yet', seg(s, 'pinyin', [['all', 'All'], ['smart', 'Smart'], ['off', 'Off']], 'redraw')),
       row('English', '', seg(s, 'english', [['show', 'Show'], ['delay', 'After line'], ['blur', 'Tap'], ['off', 'Off']], 'redraw')),
+      row('Pinyin on videos', 'Over the subtitles of every video, English ones included', seg(s, 'vidPinyin', [['all', 'All'], ['smart', 'Smart'], ['off', 'Off']], 'redraw')),
+      row('English on videos', 'The line under the subtitles — on an English video, what they\'re saying. The EN button on a video switches it too', seg(s, 'vidEnglish', [['show', 'Show'], ['blur', 'Tap'], ['off', 'Off']], 'redraw')),
       row('Tone colors', '1 red · 2 green · 3 blue · 4 purple', toggle(s, 'toneColors', 'redraw')),
       row('Text size', '', font),
       row('Theme', '', seg(s, 'theme', [['auto', 'Auto'], ['dark', 'Dark'], ['light', 'Light']]))),

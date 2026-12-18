@@ -63,7 +63,7 @@ export function videoCard(app, spec) {
 
   const subsBox = hasSubs ? h('div.vsubs.no-tap', { class: vertical ? 'over' : 'under', 'aria-live': 'off', title: 'Tap a word for its meaning · tap the line to hear it again' }) : null;
   if (subsBox && vertical) vbox.append(subsBox);
-  const drawTranscript = () => transcriptBox?.replaceChildren(...v.transcript.map((l) => h('div.vt-line', renderLine(l.tokens, app).el, l.en ? renderEnglish(l.en, app) : null)));
+  const drawTranscript = () => transcriptBox?.replaceChildren(...v.transcript.map((l) => h('div.vt-line', renderLine(l.tokens, app, { pinyin: app.state.settings.vidPinyin || 'all' }).el, l.en ? renderEnglish(l.en, app) : null)));
   const transcriptBox = v.transcript?.length ? h('div.vtranscript') : null;
   drawTranscript();
   const ch = v.channel || {};
@@ -78,6 +78,7 @@ export function videoCard(app, spec) {
   let ready = false;
   let wantPlay = false;
   let held = false; // paused by us for a word sheet; carries on when it closes
+  let hearing = 0; // playing one line while a word sheet is open ("Hear it in the video"): pause again at this time (s)
   let creating = false;
   let epoch = 0; // bumped by destroy(), so a player that was still loading for a destroyed card is dropped
   let pollTimer = null;
@@ -185,10 +186,12 @@ export function videoCard(app, spec) {
     if (i < 0) { subsBox.replaceChildren(); return; }
     cueIdx = i;
     const c = v.subs[i];
-    // English videos: you're hearing the English, so the line under the Chinese is left out on the
-    // video itself (wide videos have room for it).
-    const showEn = c.en && (!vertical || zhAudio);
-    subsBox.replaceChildren(renderLine(c.tokens, app).el, ...(showEn ? [renderEnglish(c.en, { state: { settings: { ...app.state.settings, english: 'show' } } })] : []));
+    // Pinyin over every word by default (Settings → Pinyin on videos), and the English line — on English videos
+    // that's what they're saying — unless it's switched off (the EN button on the video, or Settings).
+    const s = app.state.settings;
+    const enMode = s.vidEnglish || 'show';
+    const showEn = c.en && enMode !== 'off';
+    subsBox.replaceChildren(renderLine(c.tokens, app, { pinyin: s.vidPinyin || 'all' }).el, ...(showEn ? [renderEnglish(c.en, { state: { settings: { ...s, english: enMode } } })] : []));
     if (!card.seenLines.includes(c)) {
       card.seenLines.push(c);
       for (const tok of c.tokens) if (tok.t === 'w' && !tok.name) card.seenWords.add(tok.zh);
@@ -207,6 +210,8 @@ export function videoCard(app, spec) {
   function watchTick() {
     if (!ready || !player?.getCurrentTime) return;
     const t = player.getCurrentTime() || 0;
+    // "Hear it in the video" played its line: pause again, the word sheet is still open.
+    if (hearing && t >= hearing) { hearing = 0; if (held) { try { player.pauseVideo(); } catch { /* gone */ } el.classList.add('v-paused'); } }
     const d = duration || player.getDuration?.() || 0;
     const w = curWin();
     if (w) {
@@ -409,6 +414,8 @@ export function videoCard(app, spec) {
           }
           if (e.data !== PS.PLAYING) return;
           if (held) {
+            // Playing one line for the open word sheet: let it.
+            if (hearing) { el.classList.remove('v-paused'); return; }
             // It started while a sheet is still open: hold it. Otherwise this was a tap inside the player: carry on.
             if (document.querySelector('.sheet-back')) { player.pauseVideo(); return; }
             held = false;
@@ -454,6 +461,7 @@ export function videoCard(app, spec) {
     wantPlay = true;
     if (failed) { if (!failInfo?.permanent) retry(); return; } // a passing failure: try again
     held = false;
+    hearing = 0;
     el.classList.remove('v-paused');
     subscribe();
     if (isIG) return; // a reel starts when you tap its poster (see loadIG)
@@ -524,7 +532,26 @@ export function videoCard(app, spec) {
     drawTranscript();
   };
   /** The word sheet closed: carry on where it paused (unless you have left the card meanwhile). */
+  /**
+   * For the word sheet: a function that plays the line where `zh` is said (the one on screen if it has it), then
+   * pauses again — or null when the video isn't in Mandarin (an English video never says the Chinese word).
+   */
+  card.hearWord = (zh) => {
+    if (!zhAudio || isIG || !v.subs?.length || !zh) return null;
+    const has = (c) => c.tokens.some((t) => t.t === 'w' && t.zh.includes(zh));
+    const i = cueIdx >= 0 && has(v.subs[cueIdx]) ? cueIdx : v.subs.findIndex(has);
+    if (i < 0) return null;
+    return () => {
+      if (!ready) return;
+      const c = v.subs[i];
+      held = true; // the sheet is open: once the line is over, it waits for the sheet like before
+      hearing = c.end + 0.2;
+      seek(c.start - 0.15);
+      try { player.playVideo(); } catch { /* not ready */ }
+    };
+  };
   card.resumeAfterSheet = () => {
+    hearing = 0;
     if (!held) return;
     held = false;
     el.classList.remove('v-paused');
@@ -533,6 +560,7 @@ export function videoCard(app, spec) {
   card.deactivate = () => {
     wantPlay = false;
     held = false;
+    hearing = 0;
     clearTimeout(settleTimer);
     clearTimeout(autoplayTimer);
     try { player?.pauseVideo?.(); } catch { /* not ready */ }
@@ -572,7 +600,20 @@ export function videoCard(app, spec) {
 
   const slowBtn = isIG ? null : railButton('turtle', 'Slow', () => setSlow(!slow));
   slowBtn?.setAttribute('aria-pressed', 'false');
+  // The English line under the subtitles, on or off (every video; Settings → English on videos has "Tap" too).
+  const enBtn = hasSubs ? h('button.rail-btn.en-toggle', { 'aria-label': 'English line', title: 'English line under the subtitles', onclick: (e) => {
+    e.stopPropagation();
+    const s = app.state.settings;
+    s.vidEnglish = (s.vidEnglish || 'show') === 'off' ? 'show' : 'off';
+    app.store.saveSoon();
+    syncEn();
+    card.refresh();
+    toast(s.vidEnglish === 'off' ? 'English line off — tap EN to bring it back' : 'English line on', 1600);
+  } }, h('span.rail-txt', { 'aria-hidden': 'true' }, 'EN'), h('span.rail-lbl', 'English')) : null;
+  const syncEn = () => { const on = (app.state.settings.vidEnglish || 'show') !== 'off'; enBtn?.classList.toggle('on', on); enBtn?.setAttribute('aria-pressed', String(on)); };
+  syncEn();
   standardRail(app, card, [
+    enBtn,
     slowBtn,
     railButton('book', 'Look up', () => { holdForSheet(); openWordSearch(app); }),
   ].filter(Boolean));

@@ -20,6 +20,8 @@ export function defaultState(now = Date.now()) {
     settings: {
       pinyin: 'smart', // all | smart | off
       english: 'delay', // show | delay | blur | off
+      vidPinyin: 'all', // pinyin on video subtitles: all | smart | off
+      vidEnglish: 'show', // the English line under video subtitles (on English videos: what they're saying): show | blur | off
       toneColors: true,
       autoplay: true,
       rate: 0.9,

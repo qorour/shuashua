@@ -50,6 +50,28 @@ if (process.argv.includes('--subs') && process.env.SUBS !== 'off') {
   });
 }
 
+// Recordings of words that have none yet, made on demand with the lesson voices (tools/say.mjs). SAY=off turns it off;
+// EDGE_TTS / SAY_DIR / SAY_INDEX swap the tool, the folder and the list (tests). Loaded lazily: a copy of this file on
+// its own (no tools/say.mjs next to it) is still a working static server.
+let say = null;
+if (process.env.SAY !== 'off') {
+  say = await import('./say.mjs').then((m) => m.createSay({
+    ...(process.env.EDGE_TTS ? { cmd: process.env.EDGE_TTS.split(' '), enabled: true } : {}),
+    ...(process.env.SAY_DIR ? { dir: process.env.SAY_DIR } : {}),
+    ...(process.env.SAY_INDEX ? { indexFile: process.env.SAY_INDEX } : {}),
+    onNew: () => subs?.noteChange?.(),
+    log: (m) => console.log(`  [voice] ${m}`),
+  })).catch(() => null);
+}
+
+// The full dictionary (data/cedict/, tools/build-dict.mjs): `npm run dev` builds it the first time, in the background.
+if (subs && process.env.DICT !== 'off') {
+  import('./build-dict.mjs')
+    .then((m) => m.ensureDict({ log: (msg) => console.log(`  [dictionary] ${msg}`) }))
+    .then((meta) => { if (meta) { subs.noteChange?.(); return subs.rejoinNames?.(); } })
+    .catch((err) => console.log(`  [dictionary] couldn't build it (${err.message}) — word look-ups use the built-in list until then; npm run dict tries again`));
+}
+
 const json = (res, code, body) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(body == null ? '' : JSON.stringify(body));
 
 const local = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
@@ -90,7 +112,7 @@ async function api(req, res, url) {
   const off = { enabled: false, reason: 'server started without --subs (use npm run dev)' };
   if (!hostOk(req) || !ownOrigin(req)) return json(res, 403, { status: 'not allowed' });
   if (req.method === 'GET') {
-    if (url.pathname === '/api/status') return json(res, 200, { app: 'shuashua', subs: subs ? subs.status() : off });
+    if (url.pathname === '/api/status') return json(res, 200, { app: 'shuashua', subs: subs ? subs.status() : off, say: say ? say.status() : { enabled: false } });
     if (url.pathname === '/api/deploy') return local(req) ? json(res, 200, subs ? await subs.info() : { repo: false }) : json(res, 403, { status: 'only from the computer running the server' });
     return json(res, 404, { status: 'unknown endpoint' });
   }
@@ -98,6 +120,12 @@ async function api(req, res, url) {
   if (req.headers['x-shuashua'] !== '1') return json(res, 403, { status: 'missing X-ShuaShua header' });
   const b = await body(req);
   if (!b) return json(res, 400, { status: 'expected a JSON body' });
+  // A recording of a word (or short line) that has none: { text, code } → { ok, f: 'x/<id>' } (the file is audio/x/<id>.mp3).
+  if (url.pathname === '/api/say') {
+    if (!say) return json(res, 503, { ok: false, detail: 'recording is off' });
+    const r = await say.say(b.text, typeof b.code === 'string' ? b.code : 'w');
+    return json(res, r.ok ? 200 : r.status || 503, r);
+  }
   if (!subs) return json(res, 503, { status: 'off', ...off });
   // The app's wish list: make subtitles for these videos next (up to 120 ids, best first), plus the videos you added.
   if (url.pathname === '/api/subs/want') return json(res, 200, subs.want(Array.isArray(b.ids) ? b.ids : [], { level: b.level, custom: b.custom }));
@@ -113,9 +141,13 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     const rel = decodeURIComponent(url.pathname);
-    // Subtitles can live outside the project (SUBS_DIR, for tests).
-    const base = subs && rel.startsWith('/data/subs/') ? subs.dir : ROOT;
-    let file = path.normalize(path.join(base, base === ROOT ? rel : rel.slice('/data/subs/'.length)));
+    // Subtitles and on-demand recordings can live outside the project (SUBS_DIR, SAY_DIR, SAY_INDEX: tests).
+    let base = ROOT;
+    let sub = rel;
+    if (subs && rel.startsWith('/data/subs/')) { base = subs.dir; sub = rel.slice('/data/subs/'.length); }
+    else if (say && rel.startsWith('/audio/x/') && say.dir !== path.join(ROOT, 'audio', 'x')) { base = say.dir; sub = rel.slice('/audio/x/'.length); }
+    else if (say && rel === '/data/audio-more.json' && say.indexFile !== path.join(ROOT, 'data', 'audio-more.json')) { base = path.dirname(say.indexFile); sub = path.basename(say.indexFile); }
+    let file = path.normalize(path.join(base, sub));
     // Stay inside the folder, and never serve hidden files or folders (.cache, .venv, .git…) on any OS.
     const inside = path.relative(base, file);
     if (inside.startsWith('..') || path.isAbsolute(inside) || inside.split(path.sep).some((s) => s.startsWith('.'))) { res.writeHead(403).end('Forbidden'); return; }

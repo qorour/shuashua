@@ -17,7 +17,8 @@ import { gitInfo, ensureNoreplyIdentity, catchUp, pushHead, classifyGitError, ru
 
 // ---------- .gitignore ----------
 /** Things that must never be committed (big, private or machine-made). Lines may be written with or without a trailing slash. */
-export const IGNORE_LINES = ['node_modules/', '.venv/', '.cache/', '_site/', '.claude/', '__pycache__/', '*.pyc', '*.log', '.DS_Store', '.env'];
+// …plus files caught half-written (a dictionary build, a word recording, a list being saved): never committed.
+export const IGNORE_LINES = ['node_modules/', '.venv/', '.cache/', '_site/', '.claude/', '__pycache__/', '*.pyc', '*.log', '.DS_Store', '.env', 'data/cedict.tmp-*/', 'audio/x/*.part', 'data/*.tmp'];
 const sameLine = (l) => l.trim().replace(/^\//, '').replace(/\/+$/, '');
 
 /** Add whichever of IGNORE_LINES the folder's .gitignore doesn't already cover (`.venv` counts as `.venv/`). → the lines added. */

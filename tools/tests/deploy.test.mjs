@@ -186,6 +186,32 @@ test('publish: GitHub asking for a sign-in is reported at once, with the way out
 });
 
 // ---------- publish ----------
+test('publish: the dictionary and word recordings made on this PC go along — still never code', async () => {
+  const sb = sandbox();
+  seed(sb);
+  write(sb.dir, 'data/cedict/00.json', '{"一":[["yī","one"]]}');
+  write(sb.dir, 'data/cedict/meta.json', '{"v":1}\n');
+  write(sb.dir, 'data/audio-more.json', '{"v":1,"items":{"w|学习":{"f":"x/abcdef123456"}}}\n');
+  write(sb.dir, 'audio/x/abcdef123456.mp3', 'ID3');
+  write(sb.dir, 'audio/x/0123456789ab.mp3.part', 'half');
+  write(sb.dir, 'js/app.js', 'console.log("edited, not ready");\n');
+  const r = await publish(opts(sb));
+  assert.equal(r.ok, true, r.detail);
+  assert.match(r.detail, /sent the dictionary/);
+  assert.equal(git(sb.bare, 'log', '-1', '--format=%s'), 'voices: dictionary + 1 word recording');
+  assert.equal(onGithub(sb, 'data/cedict/meta.json'), '{"v":1}');
+  assert.equal(onGithub(sb, 'audio/x/abcdef123456.mp3'), 'ID3');
+  assert.ok(onGithub(sb, 'data/audio-more.json').includes('学习'));
+  assert.ok(!filesOnGithub(sb).includes('audio/x/0123456789ab.mp3.part'), 'a recording caught mid-write stays here');
+  assert.equal(onGithub(sb, 'js/app.js'), 'console.log(1);', 'code goes out with npm run deploy');
+  // with new subtitles, one commit says both
+  write(sb.dir, 'data/subs/BBBBBBBBBBB.json', '{"id":"BBBBBBBBBBB"}\n');
+  write(sb.dir, 'audio/x/fedcba654321.mp3', 'ID3');
+  const r2 = await publish(opts(sb));
+  assert.equal(r2.ok, true, r2.detail);
+  assert.equal(git(sb.bare, 'log', '-1', '--format=%s'), 'subtitles: 1 video updated (+ 1 word recording)');
+});
+
 test('publish: sends only data/subs — not data/youtube.json, not your code — and commits as your noreply address', async () => {
   const sb = sandbox();
   seed(sb);

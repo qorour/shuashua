@@ -63,9 +63,13 @@ python3 -m venv .venv && .venv/bin/pip install edge-tts   # one time
 npm run audio                                              # only renders what's new
 ```
 
-**Offline and the robotic voice.** The recordings are files served by the app, so they load only while `npm run dev` (or your deployed site) is reachable. The feed downloads recordings a few cards ahead, and **Settings → Save all audio for offline** stores every recording (about 30 MB) on the device. If a recording still can't load, ShuaShua uses a natural device voice if your browser has one. Otherwise it stays silent with the captions still moving, and tells you why. It never switches to a robotic eSpeak voice for lessons.
+**Words from subtitles.** Subtitles use far more words than the lessons, and they aren't all recorded ahead of time. The first time you tap one that has no recording while `npm run dev` runs, your PC records it with the same voice (a second or two; the 🔊 button pulses meanwhile). It's saved in `audio/x/` and listed in `data/audio-more.json`, and both go to GitHub with your subtitles, so your phone has it too. Only words you actually tap get recorded.
 
-`edge-tts` uses Microsoft Edge's free online read-aloud service, which is unofficial. Text you paste in yourself is read by your device's voice instead; in Firefox on Linux that is the robotic eSpeak engine, so Chrome or Edge sound better for those.
+**Never the robotic voice.** If a word has no recording and the PC can't make one (it's off, or offline), a natural device voice says it (Safari, Chrome, Edge and Android all have one). If there's none, the word sheet says *No recording of this word yet* and offers **🎬 Hear it in the video**, which plays the line where the word is said and then pauses again, plus a YouGlish link. Lessons that can't load their recording behave the same way: natural voice, or silent with the captions still moving. A robotic system voice (eSpeak on Linux) is only used if you pick it yourself in **Settings → Device voice**.
+
+The recordings are files served by the app, so they load only while `npm run dev` (or your deployed site) is reachable. The feed downloads recordings a few cards ahead, and **Settings → Save all audio for offline** stores every recording on the device.
+
+`edge-tts` uses Microsoft Edge's free online read-aloud service, which is unofficial.
 
 ## How the feed decides what's next
 
@@ -113,7 +117,9 @@ This logic is in `js/knowledge.js`.
 
 ## Subtitles: made by ShuaShua, on your PC
 
-Every video in the feed has ShuaShua's own subtitles: timed lines of tap-able hanzi with pinyin (over the words you don't know yet) and the English line, synced to the video. Tap a word for its meaning and to add it to your reviews (the video pauses), tap the line around it to hear it again, ←/→ jump a line, 🐢 (or `S`) plays at 0.75×. YouTube's own captions aren't used: they're rate-limited and not interactive.
+Every video in the feed has ShuaShua's own subtitles: timed lines of tap-able hanzi with pinyin over every word, and the English line under them, synced to the video. On an English video the English line is what they're saying, so you can match it to the Chinese. Tap **EN** on any video to hide or show the English line. **Settings → Pinyin on videos** (All / Smart / Off) and **English on videos** (Show / Tap / Off) change the defaults. Tap a word for its meaning and to add it to your reviews (the video pauses), tap the line around it to hear it again, ←/→ jump a line, 🐢 (or `S`) plays at 0.75×. YouTube's own captions aren't used: they're rate-limited and not interactive.
+
+**Word meanings.** The built-in word list covers HSK 1–3 (about 750 words). Every other word is looked up in **CC-CEDICT**, the open Chinese–English dictionary (about 120,000 words; © MDBG and contributors, [CC BY-SA 4.0](https://cc-cedict.org/wiki/)). It's split into 64 small files in `data/cedict/`, and the app loads one only when you tap a word in it. `npm run dev` downloads and builds it the first time (about 4 MB, once; `npm run dict` does it by hand), and it goes to GitHub with your subtitles. A word the subtitle maker joined up (我们的, 看一下, 忙得不可开交) shows **Made of** with each piece's meaning; tap a piece to open it. The other way round, foreign names the word splitter cuts into single characters (沃 尔 玛, 阿 富 汗) are joined back with the dictionary: 沃尔玛 shows as the name *Walmart* and isn't added to your vocabulary. Words you already know stay separate even when the dictionary lists them as a phrase (我 爱 你). Subtitles made before the dictionary was there are fixed when `npm run dev` starts, and the fixed files go to your phone with the next send.
 
 **How they're made** (`tools/subgen.py`, all on your computer, nothing sent anywhere):
 
@@ -183,12 +189,13 @@ js/knowledge.js             word model + spaced repetition (pure)
 js/content.js, text.js      content loading, glossary, word index
 js/cards/*                  card types (clip, video, quiz, speak, …)
 js/views/*                  setup, words, review, progress, settings, add
-js/tts.js, voices.js         recorded neural voices + device-voice fallback
+js/tts.js, voices.js         recorded neural voices, words recorded on demand, natural device-voice fallback
+js/wordsheet.js, cedict.js  the word sheet; the full dictionary (data/cedict/), loaded a piece at a time
 js/speech.js, pitch.js      speech checks, tone curves
 js/images.js, cards/picture.js   photos, reel footage, picture cards
 js/subs.js                  loads the subtitles shown under videos (data/subs/)
 js/cards/drills.js          listening, speed-round and measure-word drills
-audio/                      pre-recorded lesson audio (npm run audio)
+audio/                      pre-recorded lesson audio (npm run audio); audio/x/ = words recorded on demand
 data/                       dictionary, lessons, reels, measure words, YouTube library
 tools/                      dev server (+ automatic subtitles), setup, YouTube refresher, footage fetcher, validator, tests
 ```

@@ -10,7 +10,8 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { recordFromCues, indexEntry, statsFor } from './subs-lib.mjs';
+import { recordFromCues, indexEntry, statsFor, rejoinRecord } from './subs-lib.mjs';
+import { wordLookup } from './build-dict.mjs';
 
 // fileURLToPath (not .pathname): folders with spaces or non-ASCII names, and Windows, work too.
 export const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -397,6 +398,24 @@ export class SubsStore {
     delete this.index.nwhy[rec.vid];
   }
 
+  /**
+   * Join names the word splitter cut into single characters (沃 尔 玛 → 沃尔玛) in every stored record, now that the
+   * full dictionary is here (see joinSplitWords). Only files that change are written. skip = a video being made right now.
+   * → how many records changed (the caller saves the index).
+   */
+  async rejoin(lookup, { skip = () => false } = {}) {
+    if (this.readOnly || typeof lookup !== 'function') return 0;
+    let n = 0;
+    for (const id of Object.keys(this.index.videos)) {
+      if (skip(id)) continue;
+      const next = rejoinRecord(await this.read(id), lookup);
+      if (!next || skip(id)) continue;
+      await this.put(next);
+      n++;
+    }
+    return n;
+  }
+
   /** Delete one video's subtitles (only for a video that proved unusable — never because it left the library). */
   async remove(id) {
     delete this.index.videos[id];
@@ -549,7 +568,7 @@ export function candidates(lib, store, { limit = 60, skip = new Set(), ids = nul
  * → { status: 'ok', rec } | { status: 'none' (no speech, wrong language, junk: why says which) | 'gone' | 'limited' | 'bot' | 'failed', detail }
  * A download that stopped early (timeout, connection reset, 429 half-way) is a failure even if a file is there.
  */
-export async function makeSubtitles(v, { bin, gen, store, pinyinLib, lib, level = 3, onStep = () => {} }) {
+export async function makeSubtitles(v, { bin, gen, store, pinyinLib, lib, level = 3, onStep = () => {}, lookup = wordLookup() }) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'shuashua-audio-'));
   try {
     onStep('download');
@@ -563,7 +582,7 @@ export async function makeSubtitles(v, { bin, gen, store, pinyinLib, lib, level 
     const hint = kind === 'english' ? 'en' : kind === 'native' ? 'zh' : null;
     const r = await gen.run({ id: v.id, audio: dl.file, lang: null, hint, level, title: v.t, dur: v.dur || null, whole: MAX_WHOLE_SECONDS }, onStep);
     if (!r.ok) return ['no-speech', 'language', 'quality'].includes(r.error) ? { status: 'none', why: r.error, detail: r.detail || r.error } : { status: 'failed', detail: r.detail || r.error };
-    const rec = recordFromCues(v.id, r.lang, r.cues, pinyinLib, { asr: r.asr, mt: r.mt, on: new Date().toISOString().slice(0, 10) }, r.win);
+    const rec = recordFromCues(v.id, r.lang, r.cues, pinyinLib, { asr: r.asr, mt: r.mt, on: new Date().toISOString().slice(0, 10) }, r.win, lookup);
     if (!rec) return { status: 'none', why: 'quality', detail: 'too little real Chinese speech came out (music, one word repeated, a few lines)' };
     await store.put(rec);
     return { status: 'ok', rec, secs: r.secs };

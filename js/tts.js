@@ -1,8 +1,16 @@
-// Speech. First choice: clips pre-recorded with natural neural voices (audio/*.mp3, indexed by
-// data/audio.json, made by `npm run audio`) — they sound the same on every device and carry
-// word timings for karaoke. Fallback, for text you add yourself: the browser's built-in voice
-// (Web Speech API), which ranges from excellent (Edge, Chrome) to robotic (eSpeak on Linux).
+// Speech, best first:
+//  1. clips pre-recorded with natural neural voices (audio/*.mp3, indexed by data/audio.json, made by
+//     `npm run audio`) — the same on every device, with word timings for karaoke;
+//  2. clips the PC recorded on demand (audio/x/*.mp3, data/audio-more.json — tools/say.mjs): a word from a
+//     subtitle that has no recording yet is recorded the first time you tap it while `npm run dev` runs, then
+//     kept (and sent to GitHub, so the phone has it too);
+//  3. a natural device voice (Edge, Chrome, Safari, Android: Web Speech API);
+//  4. nothing — a word says 'none' (the word sheet explains and offers other ways to hear it), a line runs
+//     its karaoke in silence. Never a robotic system voice (eSpeak on Linux), unless you pick one in Settings.
 import { audioKey } from './voices.js';
+
+/** The longest text the PC records on demand (tools/say.mjs has the same limit). */
+const RECORD_MAX = 60;
 
 const MALE = /yunxi|yunyang|yunjian|yunze|yunhao|yunfeng|kangkang|li-?mu|\bhan\b|\bmale\b|男/i;
 const DIALECT = /xiaobei|xiaoni|liaoning|shaanxi|sichuan|henan|shandong|cantonese|粤|hong ?kong|\bhk\b/i;
@@ -54,24 +62,34 @@ export class TTS {
     this.blocked = false;
     this.rec = null; // recorded clips: key → { f: file id, m: [[charEnd, ms]], s/e: slice ms }
     this.byText = new Map();
+    this.more = new Map(); // recordings the PC made on demand: key → { f: 'x/<id>' }
+    // { ready() → can the PC record right now?, make(text, code) → Promise<{ f } | null> } — set by main.js
+    // when the dev server is there (never on the deployed site).
+    this.recorder = null;
     this.el = typeof Audio !== 'undefined' ? new Audio() : null;
     if (this.el) this.el.preload = 'auto';
     this.current = null;
     this.fetched = new Set();
     this.offline = false;
     this.onUnavailable = null;
-    const recReady = typeof fetch === 'undefined' ? Promise.resolve() : fetch('data/audio.json', { cache: 'no-cache' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((db) => {
-        if (!db?.items) return;
-        this.rec = db.items;
-        for (const [k, v] of Object.entries(db.items)) {
-          if (k.startsWith('w|')) continue;
-          const text = k.slice(k.indexOf('|') + 1);
-          if (!this.byText.has(text)) this.byText.set(text, v);
-        }
-      })
-      .catch(() => {});
+    const recReady = typeof fetch === 'undefined' ? Promise.resolve() : Promise.all([
+      fetch('data/audio.json', { cache: 'no-cache' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((db) => {
+          if (!db?.items) return;
+          this.rec = db.items;
+          for (const [k, v] of Object.entries(db.items)) {
+            if (k.startsWith('w|')) continue;
+            const text = k.slice(k.indexOf('|') + 1);
+            if (!this.byText.has(text)) this.byText.set(text, v);
+          }
+        })
+        .catch(() => {}),
+      fetch('data/audio-more.json', { cache: 'no-cache' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((db) => { for (const [k, v] of Object.entries(db?.items || {})) if (v?.f && !this.more.has(k)) this.more.set(k, v); })
+        .catch(() => {}),
+    ]);
     const voicesReady = this.supported ? new Promise((resolve) => {
       const load = () => {
         const all = speechSynthesis.getVoices();
@@ -85,21 +103,27 @@ export class TTS {
     this.ready = Promise.all([voicesReady, recReady]).then(() => this.voices);
   }
 
-  /** A usable browser voice exists (recorded clips don't need one). */
-  get hasVoice() { return this.voices.length > 0; }
+  /** A natural browser voice exists (recorded clips don't need one; robotic voices don't count). */
+  get hasVoice() { return this.voices.some((v) => !isRobotic(v)); }
   get hasRecorded() { return Boolean(this.rec); }
   /** Only robotic system voices (e.g. eSpeak on Linux) are available. */
   get roboticOnly() { return this.voices.length > 0 && this.voices.every(isRobotic); }
 
   /** Recorded clip for this text, if any. code = voice code from voices.js; py = word reading. */
   recordedFor(text, code = 'n', py = null) {
-    if (!this.rec || !text) return null;
-    if (code === 'w') return (py && this.rec[`w|${text}|${py}`]) || this.rec[`w|${text}`] || this.byText.get(text) || null;
-    return this.rec[audioKey(code, text)] || this.byText.get(text) || this.rec[`w|${text}`] || null;
+    if (!text) return null;
+    const r = this.rec || {};
+    if (code === 'w') return (py && r[`w|${text}|${py}`]) || r[`w|${text}`] || this.byText.get(text) || this.more.get(`w|${text}`) || null;
+    return r[audioKey(code, text)] || this.byText.get(text) || r[`w|${text}`] || this.more.get(audioKey(code, text)) || null;
+  }
+
+  /** Can the PC record this right now (the dev server is running, edge-tts works)? */
+  canRecord(text) {
+    return Boolean(this.el && this.recorder?.ready?.() && text && [...text].length <= RECORD_MAX);
   }
 
   canSpeak(text, code) {
-    return Boolean(this.recordedFor(text, code)) || (this.supported && this.hasVoice);
+    return Boolean(this.recordedFor(text, code)) || this.canRecord(text) || (this.supported && this.hasVoice);
   }
 
   /** Call from a tap handler: lets iOS/Safari play our audio element from then on. */
@@ -112,8 +136,9 @@ export class TTS {
     if (this.supported) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* ignore */ } }
   }
 
+  /** The device voice to use, or null. A robotic one (eSpeak…) only if you picked it yourself in Settings. */
   voiceFor(gender, preferredURI) {
-    const vs = this.voices;
+    const vs = this.voices.filter((v) => !isRobotic(v) || v.voiceURI === preferredURI);
     if (!vs.length) return null;
     const preferred = vs.find((v) => v.voiceURI === preferredURI) || vs[0];
     if (gender === 'm' || gender === 'o') {
@@ -147,11 +172,60 @@ export class TTS {
    * Speak `text`. Resolves 'done' | 'canceled' | 'blocked' | 'error'.
    * opts: { code (voice code), py (word reading), rate, gender, voiceURI, onStart, onBoundary(charIndex, len) }
    */
+  /**
+   * Speak `text`. Resolves 'done' | 'canceled' | 'blocked' | 'error' | 'none' (a word with no recording and
+   * no natural voice to say it: show another way to hear it).
+   * opts: { code (voice code), py (word reading), rate, gender, voiceURI, onStart, onBoundary(charIndex, len),
+   *         onRecording(on) — the PC is recording it right now (a second or two) }
+   */
   speak(text, opts = {}) {
     const rec = this.el && this.recordedFor(text, opts.code, opts.py);
     if (rec) return this.playRecorded(rec, text, opts);
     this.current?.cancel();
-    return this.speakBrowser(text, opts);
+    if (this.canRecord(text)) return this.recordThenPlay(text, opts);
+    return this.natural(text, opts);
+  }
+
+  /** No recording yet: have the PC make one (then keep it), and play it. If that fails, a natural voice. */
+  recordThenPlay(text, opts) {
+    const code = opts.code || 'n';
+    const key = audioKey(code, text);
+    let inner = null;
+    let settled = false;
+    let resolveP;
+    const ctl = {
+      promise: new Promise((resolve) => { resolveP = resolve; }),
+      cancel: () => { if (settled) return; settled = true; inner?.cancel(); if (this.current === ctl) this.current = null; resolveP('canceled'); },
+    };
+    this.current = ctl;
+    opts.onRecording?.(true);
+    Promise.resolve().then(() => this.recorder.make(text, code)).catch(() => null).then((r) => {
+      opts.onRecording?.(false);
+      if (r?.f) this.more.set(key, { f: r.f }); // kept even if you've moved on: next time it plays at once
+      if (settled) return;
+      if (this.current === ctl) this.current = null;
+      inner = r?.f ? this.playRecorded({ f: r.f }, text, opts) : this.natural(text, opts);
+      inner.promise.then((res) => { if (!settled) { settled = true; resolveP(res); } });
+    });
+    return ctl;
+  }
+
+  /**
+   * A natural device voice if there is one; otherwise a word answers 'none' and a line runs silent (its karaoke still
+   * moves). A robotic voice (eSpeak…) is worse than nothing, so it's only used when you chose it in Settings.
+   */
+  natural(text, opts = {}) {
+    const voice = this.supported ? this.voiceFor(opts.gender, opts.voiceURI) : null;
+    if (voice) return this.speakBrowser(text, opts, voice);
+    if (opts.code === 'w') return this.none();
+    return this.silent(text, opts);
+  }
+
+  /** Nothing to say it with. */
+  none() {
+    const ctl = { promise: Promise.resolve('none'), cancel() {} };
+    this.current = null;
+    return ctl;
   }
 
   playRecorded(rec, text, opts) {
@@ -227,9 +301,7 @@ export class TTS {
     this.offline = true;
     console.warn(`ShuaShua: recording for "${text.slice(0, 24)}" unavailable (${why})`);
     this.onUnavailable?.(why);
-    const voice = this.supported && this.voices.length ? this.voiceFor(opts.gender, opts.voiceURI) : null;
-    if (voice && !isRobotic(voice)) return this.speakBrowser(text, opts);
-    return this.silent(text, opts);
+    return this.natural(text, opts);
   }
 
   /** Timed silence the length of the line, so captions still advance. */
@@ -259,13 +331,13 @@ export class TTS {
 
   /** Every recording file (for "Save all audio for offline"). */
   allFiles() {
-    return this.rec ? [...new Set(Object.values(this.rec).map((r) => r.f))] : [];
+    return [...new Set([...Object.values(this.rec || {}), ...this.more.values()].map((r) => r.f))];
   }
 
-  speakBrowser(text, opts = {}) {
-    if (!this.supported || !this.voices.length) return { promise: Promise.resolve('error'), cancel() {} };
-    const voice = this.voiceFor(opts.gender, opts.voiceURI);
-    // Robotic engines (eSpeak) race through Chinese — slow them down a lot.
+  /** Say it with a device voice (natural() picks it: never call this with no voice). */
+  speakBrowser(text, opts = {}, voice = this.voiceFor(opts.gender, opts.voiceURI)) {
+    if (!this.supported || !voice) return opts.code === 'w' ? this.none() : this.silent(text, opts);
+    // Robotic engines (eSpeak, only when you picked one) race through Chinese — slow them down a lot.
     const rate = (opts.rate ?? 0.9) * (voice && isRobotic(voice) ? 0.72 : 0.92);
     const u = new SpeechSynthesisUtterance(text);
     u.lang = voice?.lang || 'zh-CN';

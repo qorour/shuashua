@@ -13,9 +13,10 @@ export function toneClass(syl) {
  * @returns {{el: HTMLElement, charMap: (HTMLElement|null)[]}} charMap[i] is the element for
  *          character i of the line's plain text (null for punctuation), used for karaoke.
  */
-export function renderLine(tokens, app, { big = false, cls = '', forcePinyin = false } = {}) {
+/** pinyin: 'all' | 'smart' | 'off' for this line only (video subtitles have their own setting); forcePinyin = 'all'. */
+export function renderLine(tokens, app, { big = false, cls = '', forcePinyin = false, pinyin = null } = {}) {
   const st = app.state;
-  const mode = forcePinyin ? 'all' : st.settings.pinyin;
+  const mode = forcePinyin ? 'all' : pinyin || st.settings.pinyin;
   const el = h('span.zh-line', { class: `${cls} ${big ? 'big' : ''} py-${mode} ${st.settings.toneColors ? 'tones' : ''}`.trim(), lang: 'zh-CN' });
   const charMap = [];
   for (const tok of tokens) {

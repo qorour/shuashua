@@ -1,7 +1,7 @@
 // App entry: layout, routing, keyboard, top bar, desktop side panel, offline support.
 import { h, icon, toast, closeSheets, sheet } from './ui.js';
 import { loadImages, loadMotion, pictureWords } from './images.js';
-import { loadSubsIndex, refreshSubsIndex, subsVersion, serverStatus, subsServer, wantSubs, subsInfo, subsNone, hasSubs, WISH_MAX } from './subs.js';
+import { loadSubsIndex, refreshSubsIndex, subsVersion, serverStatus, subsServer, wantSubs, subsInfo, subsNone, hasSubs, WISH_MAX, canRecord, recordSpeech } from './subs.js';
 import { loadYT } from './youtube.js';
 import { createStore, todayKey, isBroken } from './store.js';
 import { TTS } from './tts.js';
@@ -36,6 +36,9 @@ const app = {
   needsRerender: false,
 };
 window.shuashua = app; // handy for poking at state from the console
+
+// On the PC (npm run dev), a word with no recording gets one the first time you tap it (tools/say.mjs).
+app.tts.recorder = { ready: canRecord, make: recordSpeech };
 
 // A recording exists but couldn't load (offline, or the dev server isn't running). The voice then
 // stays silent rather than robotic; say why, at most once every two minutes.

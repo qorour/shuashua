@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // One-time setup, safe to re-run: the Python tools behind recorded voices (edge-tts) and ShuaShua's
 // own subtitles (yt-dlp for the audio, faster-whisper for speech → text, a small local LLM for the
-// translation), plus the pinyin library the subtitle converter uses. Downloads the models too
+// translation), plus the pinyin library the subtitle converter uses and the full dictionary (CC-CEDICT). Downloads the models too
 // (about 4.5 GB, once) so the first video doesn't wait.
 //   npm run setup                # install whatever is missing
 //   npm run setup -- --update    # also update yt-dlp + edge-tts (YouTube changes often)
@@ -88,5 +88,11 @@ if (!existsSync(path.join(ROOT, 'node_modules', 'pinyin-pro'))) {
   else { todo('npm install …'); if (!sh('npm', ['install', '--no-fund', '--no-audit'])) process.exit(1); }
 }
 if (existsSync(path.join(ROOT, 'node_modules', 'pinyin-pro'))) ok('pinyin-pro (subtitle pinyin)');
+
+// The full dictionary for word look-ups (CC-CEDICT → data/cedict/, about 4 MB to download, once).
+if (existsSync(path.join(ROOT, 'data', 'cedict', 'meta.json'))) ok('full dictionary (data/cedict/, CC-CEDICT)');
+else if (CHECK) todo('full dictionary missing (npm run dev builds it, or: npm run dict)');
+else if (sh(process.execPath, [path.join(ROOT, 'tools', 'build-dict.mjs')])) ok('full dictionary (data/cedict/, CC-CEDICT)');
+else todo('dictionary not built — npm run dev tries again when it starts');
 
 console.log(CHECK ? '\n' : '\n  All set. Start the app with:  npm run dev   (leave it running: it makes subtitles in the background)\n');
