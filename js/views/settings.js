@@ -2,6 +2,7 @@
 import { h, icon, toast, download } from '../ui.js';
 import { TOPICS } from '../content.js';
 import { serverStatus, deployInfo, publishSubs, setServerConfig } from '../subs.js';
+import { isRobotic } from '../tts.js';
 
 export function renderSettings(app, root) {
   const st = app.state;
@@ -34,8 +35,8 @@ export function renderSettings(app, root) {
   const voiceSel = h('select', { 'aria-label': 'Voice', onchange: (e) => { s.voiceURI = e.target.value || null; changed(); } });
   const voiceInfo = h('small.muted');
   app.tts.ready.then((vs) => {
-    voiceSel.replaceChildren(h('option', { value: '' }, 'Best available'), ...vs.map((v) => h('option', { value: v.voiceURI, selected: v.voiceURI === s.voiceURI }, `${v.name} (${v.lang})`)));
-    const device = vs.length ? `${vs.length} device voice${vs.length > 1 ? 's' : ''}${app.tts.roboticOnly ? ' (robotic — never used unless you pick it here)' : ''}` : 'no device voice';
+    voiceSel.replaceChildren(h('option', { value: '' }, 'Best available'), ...vs.map((v) => h('option', { value: v.voiceURI, selected: v.voiceURI === s.voiceURI }, `${v.name} (${v.lang})${isRobotic(v) ? ' — robotic' : ''}`)));
+    const device = vs.length ? `${vs.length} device voice${vs.length > 1 ? 's' : ''}${app.tts.roboticOnly ? ' (robotic: never used for words, and for other text only if you pick it here)' : ''}` : 'no device voice';
     voiceInfo.textContent = app.tts.hasRecorded
       ? `Lessons use recorded neural voices (Xiaoxiao, Yunxi…). A word with no recording gets one from your PC the first time you tap it (while npm run dev runs); otherwise: ${device}.`
       : vs.length ? device : 'No Mandarin voice found — see "No Chinese voice?" below.';
@@ -215,7 +216,7 @@ export function renderSettings(app, root) {
           h('li', h('kbd', 'P'), ' cycle pinyin · ', h('kbd', 'E'), ' cycle English · ', h('kbd', '/'), ' look up a word'))),
       h('details', h('summary', 'Privacy'),
         h('p', 'No account, no tracking, no server: your words, history and settings live in this browser\'s storage. Videos load from YouTube/Instagram. Speech recognition (the 🎤 check) uses your browser\'s built-in recognizer, which in Chrome/Edge is processed in their cloud; recording-only mode and the tone curve stay on your device.')),
-      h('p.muted.small', '刷刷 ShuaShua · vocabulary based on HSK 2.0 levels 1–3 · built for one learner, no paywall.'))));
+      h('p.muted.small', `刷刷 ShuaShua · version ${app.version || '?'} · vocabulary based on HSK 2.0 levels 1–3 · built for one learner, no paywall.`))));
 
   function render() { renderSettings(app, root); }
 }

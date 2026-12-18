@@ -504,6 +504,8 @@ input[type="range"] { accent-color: var(--accent); width: 160px; }
 .type-video .rail-txt { background: rgba(0, 0, 0, 0.32); border-color: transparent; color: #fff; }
 .rail-btn.en-toggle:not(.on) .rail-txt { text-decoration: line-through; opacity: 0.75; }
 .rail-btn.en-toggle.on .rail-txt { background: rgba(255, 255, 255, 0.22); }
+/* "ShuaShua was updated — tap to load the new version" */
+.update-note { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; max-width: calc(100% - 32px); min-height: 44px; padding: 10px 16px; border: 0; border-radius: 99px; background: var(--accent); color: #fff; font: 600 14px var(--ui); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); cursor: pointer; }
 .link-btn { font-size: 13px; padding: 6px 12px; border-radius: 99px; background: var(--chip); color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 3px; }
 .results { display: flex; flex-direction: column; margin-top: 10px; }
 .result, .word-row { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 10px; padding: 10px 6px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; color: var(--text); width: 100%; }

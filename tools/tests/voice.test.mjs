@@ -322,9 +322,38 @@ test('speech: a word with no recording is never said by a robotic voice — the 
   const line = tts.speak('我想学习中文', { code: 'n', rate: 50 });
   assert.equal(await line.promise, 'done');
   assert.deepEqual(spoken, []);
-  // …unless you picked that voice yourself in Settings
-  assert.equal(await tts.speak('学习', { code: 'w', voiceURI: 'espeak-zh' }).promise, 'done');
+  // a word never, even if you picked that voice in Settings; other text only if you picked it
+  assert.equal(await tts.speak('学习', { code: 'w', voiceURI: 'espeak-zh' }).promise, 'none');
+  assert.deepEqual(spoken, []);
+  assert.equal(await tts.speak('我想学习中文', { code: 'n', voiceURI: 'espeak-zh' }).promise, 'done');
   assert.deepEqual(spoken.map((s) => s.voice), [ESPEAK.name]);
+});
+
+test('speech: Chrome on Linux — eSpeak\'s voices don\'t say "eSpeak" in their names, and are still never used', async () => {
+  const ua = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36' }, configurable: true, writable: true });
+  try {
+    // what speechSynthesis.getVoices() lists in Google Chrome on a PC with speech-dispatcher + espeak-ng
+    const linux = (name) => ({ name, voiceURI: name, lang: 'cmn', localService: true });
+    const { tts, spoken } = await makeTTS([linux('Chinese (Mandarin, latin as English)'), linux('Chinese (Mandarin, latin as English)+Alicia'), linux('Mandarin')]);
+    assert.equal(tts.roboticOnly, true);
+    assert.equal(tts.hasVoice, false);
+    assert.equal(await tts.speak('学习', { code: 'w' }).promise, 'none');
+    assert.equal(await tts.speak('学习', { code: 'w', gender: 'm' }).promise, 'none');
+    assert.deepEqual(spoken, []);
+    // Chrome's own Google voice (online) is a natural one: that's used
+    const g = await makeTTS([linux('Chinese (Mandarin, latin as English)+Adam'), GOOGLE]);
+    assert.equal(await g.tts.speak('学习', { code: 'w' }).promise, 'done');
+    assert.deepEqual(g.spoken.map((s) => s.voice), [GOOGLE.name]);
+    // Apple's Eloquence voices (iPhone, Mac) are just as hard to understand in Chinese
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)' }, configurable: true, writable: true });
+    const apple = (name) => ({ name, voiceURI: `com.apple.eloquence.zh-CN.${name}`, lang: 'zh-CN', localService: true });
+    const ios = await makeTTS([apple('Eddy'), apple('Grandma'), { name: 'Tingting', voiceURI: 'com.apple.voice.compact.zh-CN.Tingting', lang: 'zh-CN', localService: true }]);
+    assert.equal(await ios.tts.speak('学习', { code: 'w' }).promise, 'done');
+    assert.deepEqual(ios.spoken.map((s) => s.voice), ['Tingting']);
+  } finally {
+    if (ua) Object.defineProperty(globalThis, 'navigator', ua); else delete globalThis.navigator;
+  }
 });
 
 test('speech: a natural device voice says words that have no recording', async () => {

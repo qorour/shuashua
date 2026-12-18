@@ -523,6 +523,13 @@ test('video card: YouTube not loading is a "load" failure that ends when the con
   });
 });
 
+test('the version shown in Settings is the service worker\'s: a release bumps both', () => {
+  const main = fs.readFileSync(path.join(ROOT, 'js', 'main.js'), 'utf8').match(/const APP_VERSION = (\d+);/);
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8').match(/const CACHE = 'shuashua-v(\d+)';/);
+  assert.ok(main && sw);
+  assert.equal(main[1], sw[1], 'APP_VERSION in js/main.js and CACHE in sw.js');
+});
+
 // ═══ video card: word sheets, subtitles, windows, Instagram ═════════════════
 test('video card: a word tap pauses the video and the sheet closing resumes it, even when sound is blocked', async () => {
   await withCards(async ({ app, clock }) => {

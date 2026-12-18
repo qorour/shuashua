@@ -21,7 +21,11 @@ import { renderSettings } from './views/settings.js';
 import { renderAdd } from './views/add.js';
 
 const store = createStore();
+// Shown at the bottom of Settings, so you can tell which version a phone is running. Same number as CACHE in sw.js
+// (bump both together; tools/tests/ui.test.mjs checks).
+const APP_VERSION = 10;
 const app = {
+  version: `${APP_VERSION} (18 Dec 2026)`,
   store,
   get state() { return store.state; },
   tts: new TTS(),
@@ -411,7 +415,20 @@ app.bus.addEventListener('words-changed', () => app.onProgress());
 
 // ── offline support ─────────────────────────────────────────────────────────
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
-  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker not registered:', err.message));
+  // A new version was deployed: its service worker takes over by itself (skipWaiting + claim). The page then still runs
+  // the old code until it reloads, so reload once — at once if the app has only just opened, else when you tap the note.
+  const hadWorker = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadWorker || reloading) return; // the very first visit already runs the newest code
+    if (performance.now() < 20000) { reloading = true; location.reload(); return; }
+    const note = h('button.update-note', { onclick: () => { reloading = true; location.reload(); } }, '✨ ShuaShua was updated — tap to load the new version');
+    document.body.append(note);
+  });
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    // An app left open (or a home-screen app that only resumes) checks for a new version whenever it comes back.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch((err) => console.warn('Service worker not registered:', err.message));
 }
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 

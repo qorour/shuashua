@@ -14,7 +14,11 @@ const RECORD_MAX = 60;
 
 const MALE = /yunxi|yunyang|yunjian|yunze|yunhao|yunfeng|kangkang|li-?mu|\bhan\b|\bmale\b|男/i;
 const DIALECT = /xiaobei|xiaoni|liaoning|shaanxi|sichuan|henan|shandong|cantonese|粤|hong ?kong|\bhk\b/i;
-const ROBOTIC = /espeak|speech-?dispatcher|speechd|mbrola|festival|pico/i;
+// Voices that are unintelligible for Chinese: eSpeak and friends (Linux; Chrome lists eSpeak's voices with names
+// like "Chinese (Mandarin, latin as English)+Alicia", without saying eSpeak), and Apple's Eloquence voices.
+const ROBOTIC = /espeak|speech-?dispatcher|speechd|mbrola|festival|pico|latin as english|\+[a-z]|\b(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
+/** Desktop Linux: every voice on the computer itself comes from speech-dispatcher (eSpeak), whatever it's called. */
+const linuxDesktop = () => typeof navigator !== 'undefined' && /Linux|X11/i.test(navigator.userAgent || '') && !/Android|CrOS/i.test(navigator.userAgent || '');
 
 function normLang(l) {
   return String(l || '').replace(/_/g, '-').toLowerCase();
@@ -26,7 +30,8 @@ function isMandarin(v) {
   return /^(zh|cmn)(-|$)/.test(l);
 }
 
-const isRobotic = (v) => ROBOTIC.test(`${v.name} ${v.voiceURI}`);
+export const isRobotic = (v) => ROBOTIC.test(`${v.name} ${v.voiceURI}`)
+  || (linuxDesktop() && v.localService !== false && !/google|natural|neural|piper|rhvoice/i.test(v.name));
 
 function rank(v) {
   const l = normLang(v.lang);
@@ -136,9 +141,12 @@ export class TTS {
     if (this.supported) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* ignore */ } }
   }
 
-  /** The device voice to use, or null. A robotic one (eSpeak…) only if you picked it yourself in Settings. */
-  voiceFor(gender, preferredURI) {
-    const vs = this.voices.filter((v) => !isRobotic(v) || v.voiceURI === preferredURI);
+  /**
+   * The device voice to use, or null. A robotic one (eSpeak…) only if you picked it yourself in Settings, and never
+   * for single words (`words`): heard on its own, a word in eSpeak's Chinese is just noise.
+   */
+  voiceFor(gender, preferredURI, { words = false } = {}) {
+    const vs = this.voices.filter((v) => !isRobotic(v) || (!words && v.voiceURI === preferredURI));
     if (!vs.length) return null;
     const preferred = vs.find((v) => v.voiceURI === preferredURI) || vs[0];
     if (gender === 'm' || gender === 'o') {
@@ -215,7 +223,7 @@ export class TTS {
    * moves). A robotic voice (eSpeak…) is worse than nothing, so it's only used when you chose it in Settings.
    */
   natural(text, opts = {}) {
-    const voice = this.supported ? this.voiceFor(opts.gender, opts.voiceURI) : null;
+    const voice = this.supported ? this.voiceFor(opts.gender, opts.voiceURI, { words: opts.code === 'w' }) : null;
     if (voice) return this.speakBrowser(text, opts, voice);
     if (opts.code === 'w') return this.none();
     return this.silent(text, opts);
