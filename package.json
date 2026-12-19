@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node tools/serve.mjs --subs",
     "setup": "node tools/setup.mjs",
-    "test": "node --test tools/tests/",
+    "test": "node --test tools/tests/*.test.mjs",
     "validate": "node tools/validate-content.mjs",
     "audio": "node tools/build-audio.mjs",
     "subs": "node tools/fetch-subs.mjs",

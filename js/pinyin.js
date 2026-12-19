@@ -4,6 +4,10 @@
 const MARKS = { a: 'āáǎà', e: 'ēéěè', i: 'īíǐì', o: 'ōóǒò', u: 'ūúǔù', ü: 'ǖǘǚǜ' };
 const MARKED = {};
 for (const [base, set] of Object.entries(MARKS)) [...set].forEach((c, i) => { MARKED[c] = [base, i + 1]; });
+// The interjections 嗯 ńg / ňg / ǹg (also ń ň ǹ) and 呣 ḿ: the tone mark sits on n or m. Only some have a single
+// character; the others (n̄, m̀ …) are a letter plus a combining mark.
+Object.assign(MARKED, { 'ń': ['n', 2], 'ň': ['n', 3], 'ǹ': ['n', 4], 'ḿ': ['m', 2] });
+const COMBINING = { '\u0304': 1, '\u0301': 2, '\u030c': 3, '\u0300': 4 };
 
 const SYLLABLES = `a ai an ang ao ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu ca cai can cang cao ce cen ceng
 cha chai chan chang chao che chen cheng chi chong chou chu chua chuai chuan chuang chui chun chuo ci cong cou cu cuan cui cun cuo
@@ -26,7 +30,7 @@ export function parseSyllable(syl) {
   let tone = 5;
   let base = '';
   for (const ch of syl.normalize('NFC').toLowerCase()) {
-    if (MARKED[ch]) { base += MARKED[ch][0]; tone = MARKED[ch][1]; } else base += ch;
+    if (MARKED[ch]) { base += MARKED[ch][0]; tone = MARKED[ch][1]; } else if (COMBINING[ch]) tone = COMBINING[ch]; else base += ch;
   }
   base = base.replace(/v/g, 'ü');
   return { base, tone };
@@ -41,7 +45,7 @@ export function isValidSyllable(syl) {
 
 export function stripTones(s) {
   let out = '';
-  for (const ch of s.normalize('NFC')) out += MARKED[ch] ? MARKED[ch][0] : ch;
+  for (const ch of s.normalize('NFC')) if (!COMBINING[ch]) out += MARKED[ch] ? MARKED[ch][0] : ch;
   return out;
 }
 

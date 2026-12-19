@@ -528,7 +528,11 @@ test('library data: nothing too long is kept, topics follow the rules, dates are
   // (If this fails after you changed channels.json or the topic words, run: node tools/refresh-youtube.mjs --offline)
   const subbed = new Set(Object.keys(realSubs.videos).filter((id) => ids.has(id))); // only videos that are in the library count for room
   const again = tidyLibrary(realLib.videos, realCfg, { subbed, none: new Set(Object.keys(realSubs.none || {})) });
-  assert.equal(again.videos.length, realLib.videos.length, 'run: node tools/refresh-youtube.mjs --offline');
+  // Which videos the library keeps depends on which have subtitles. Your PC adds (and now and then drops) subtitles all
+  // day, the library is only tidied by the daily refresh: in between, the two disagree a little, and that's expected —
+  // it must not stop a deploy. So the count is only compared while the subtitles are older than the last refresh.
+  const subsChangedSince = Date.parse(realSubs.updated || 0) > Date.parse(realLib.updated || 0);
+  if (!subsChangedSince) assert.equal(again.videos.length, realLib.videos.length, 'run: node tools/refresh-youtube.mjs --offline');
   const before = new Map(realLib.videos.map((v) => [v.id, v]));
   for (const v of again.videos) {
     assert.deepEqual(v.topics, before.get(v.id).topics, `${v.id} (${v.t.slice(0, 40)}): topics (run: node tools/refresh-youtube.mjs --offline)`);

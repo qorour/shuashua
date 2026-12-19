@@ -23,9 +23,9 @@ import { renderAdd } from './views/add.js';
 const store = createStore();
 // Shown at the bottom of Settings, so you can tell which version a phone is running. Same number as CACHE in sw.js
 // (bump both together; tools/tests/ui.test.mjs checks).
-const APP_VERSION = 10;
+const APP_VERSION = 11;
 const app = {
-  version: `${APP_VERSION} (18 Dec 2026)`,
+  version: `${APP_VERSION} (19 Dec 2026)`,
   store,
   get state() { return store.state; },
   tts: new TTS(),

@@ -5,14 +5,14 @@
 // by an import, every data/*.js and data/*.json (tools/tests/ui.test.mjs fails when one is missing).
 // Bump CACHE whenever this list changes, so phones drop the old copies — and with every release, together with
 // APP_VERSION in js/main.js: a new sw.js is what tells open copies of the app to reload into the new version.
-const CACHE = 'shuashua-v10';
+const CACHE = 'shuashua-v11';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './icons/icon.svg',
   './js/main.js', './js/ui.js', './js/store.js', './js/tts.js', './js/feed.js', './js/content.js', './js/text.js', './js/pinyin.js',
   './js/dict.js', './js/knowledge.js', './js/recommender.js', './js/render.js', './js/wordsheet.js', './js/speech.js', './js/pitch.js',
-  './js/youtube.js', './js/cedict.js', './js/importer.js', './js/voices.js', './js/images.js', './js/skills.js', './js/subs.js', './js/cards/picture.js', './js/cards/drills.js',
+  './js/youtube.js', './js/cedict.js', './js/stars.js', './js/moment.js', './js/importer.js', './js/voices.js', './js/images.js', './js/skills.js', './js/subs.js', './js/cards/picture.js', './js/cards/drills.js',
   './js/cards/index.js', './js/cards/base.js', './js/cards/player.js', './js/cards/clip.js', './js/cards/lesson.js', './js/cards/video.js',
-  './js/cards/interactive.js', './js/cards/speak.js', './js/cards/supply.js',
+  './js/cards/interactive.js', './js/cards/speak.js', './js/cards/supply.js', './js/cards/starred.js',
   './js/views/onboarding.js', './js/views/words.js', './js/views/review.js', './js/views/me.js', './js/views/settings.js', './js/views/add.js',
   './data/dict.js', './data/clips.js', './data/reels.js', './data/measure.js', './data/series.js', './data/facts.js', './data/grammar.js', './data/slang.js', './data/hanzi.js', './data/idioms.js',
   './data/youtube.json', './data/audio.json', './data/audio-more.json', './data/images.json', './data/videos-cc.json', './data/subs/index.json',

@@ -3,11 +3,15 @@
 import { h, icon, fmtDays } from '../ui.js';
 import { renderLine, renderEnglish, renderWordBig, renderPinyin } from '../render.js';
 import { lookupWord, exampleFor, shortGloss } from '../content.js';
-import { numberedToMarked, parseSyllable } from '../pinyin.js';
+import { numberedToMarked, parseSyllable, joinSyllables } from '../pinyin.js';
+import { parseLine } from '../text.js';
 import * as K from '../knowledge.js';
 import { bump } from '../store.js';
 import { recordSkill } from '../skills.js';
-import { loadYT, momentWindow } from '../youtube.js';
+import { momentPlayer } from '../moment.js';
+import { isStarred, clockTime } from '../stars.js';
+import { cedict, pickSense } from '../cedict.js';
+import { starWord, unstarWord } from '../wordsheet.js';
 import { shell, standardRail } from './base.js';
 
 /** Say a word (info object or string). Words use the recorded word voice; phrases pass code 'n'. */
@@ -34,112 +38,6 @@ function answerReveal(app, info, ex) {
       h('button.icon-btn', { 'aria-label': 'Play', onclick: (e) => { e.stopPropagation(); say(app, info); } }, icon('sound'))),
     h('div.rv-gloss', info.gloss),
     ex ? h('div.rv-ex', renderLine(ex.line.tokens, app).el, renderEnglish(ex.line.en, { state: { settings: { ...app.state.settings, english: 'show' } } })) : null);
-}
-
-/**
- * "▶ Hear it in the video": the few seconds of a video where a word was said, in a small YouTube
- * player. Nothing loads until you tap (the player is made then); it pauses when you leave the card,
- * is removed when the card is destroyed, and follows the sound setting. → { el, stop, destroy } or
- * null when the clip is not usable.
- */
-function momentPlayer(app, clip) {
-  const win = momentWindow(clip);
-  if (!win) return null;
-  let player = null;
-  let busy = false; // the YouTube API is loading
-  let poll = null;
-  let epoch = 0; // bumped when you leave, so a player that was still loading does not start by itself
-  const soundOn = () => app.state.settings.sound !== false;
-  const note = h('span.moment-note', { role: 'status', 'aria-live': 'polite' });
-  const label = h('span', 'Hear it in the video');
-  const btn = h('button.btn.moment-btn', { type: 'button', onclick: (e) => { e.stopPropagation(); play(); } }, icon('play'), label);
-  const frame = h('div.moment-frame', { hidden: true, role: 'group', 'aria-label': 'Video clip' });
-  const el = h('div.moment.no-tap', btn, frame, note);
-  const say = (text) => { note.textContent = text; };
-  const stopPoll = () => { clearInterval(poll); poll = null; };
-  const finish = () => { stopPoll(); label.textContent = 'Hear it again'; say(''); };
-  const applySound = () => {
-    if (soundOn()) { player.unMute(); player.setVolume?.(100); } else player.mute();
-  };
-  // YouTube's own end time can overshoot a little, so check the clock too.
-  const watchEnd = () => {
-    stopPoll();
-    poll = setInterval(() => {
-      try { if (player.getCurrentTime() >= win.end) { player.pauseVideo(); finish(); } } catch { stopPoll(); }
-    }, 120);
-  };
-  // A browser (iPhone) can refuse to start with sound until you tap *inside* the video. Then leave it
-  // paused, not playing muted: the next tap on the video starts it, with sound. (With the sound
-  // setting off there is nothing to unlock, so the tap simply plays it.) Checked a moment after each start.
-  let stallTimer = null;
-  const watchStall = () => {
-    clearTimeout(stallTimer);
-    stallTimer = setTimeout(() => {
-      if (!player?.getPlayerState) return;
-      const s = player.getPlayerState();
-      if (s === 1 || s === 3 || s === 0) return; // playing, loading or finished: all fine
-      try { player.pauseVideo(); } catch { /* not ready */ }
-      say(soundOn() ? 'Tap the video to play it with sound.' : 'Tap the video to play it.');
-    }, 2500);
-  };
-
-  async function play() {
-    if (busy) return;
-    app.tts?.cancel?.(); // the word being spoken must not talk over the clip
-    if (player) {
-      say('');
-      applySound();
-      player.loadVideoById({ videoId: win.vid, startSeconds: win.start, endSeconds: win.end });
-      watchStall();
-      return;
-    }
-    busy = true;
-    const mine = epoch;
-    say('Loading the clip…');
-    let YT;
-    try { YT = await loadYT(); } catch { busy = false; say('Could not load the video. Check your connection.'); return; }
-    busy = false;
-    if (mine !== epoch) { say(''); return; }
-    frame.hidden = false;
-    const mount = h('div');
-    frame.replaceChildren(mount);
-    player = new YT.Player(mount, {
-      videoId: win.vid,
-      width: '100%',
-      height: '100%',
-      playerVars: {
-        autoplay: 1, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, iv_load_policy: 3, cc_load_policy: 0, hl: 'zh-CN',
-        mute: soundOn() ? 0 : 1, origin: location.origin, start: Math.floor(win.start), end: Math.ceil(win.end),
-      },
-      events: {
-        onReady: () => { applySound(); player.playVideo(); watchStall(); },
-        onStateChange: (e) => {
-          if (e.data === 1) { say(soundOn() ? 'Playing…' : 'Playing without sound (your sound setting is off).'); watchEnd(); }
-          if (e.data === 0) finish();
-        },
-        onError: () => { destroy(); say('This clip can\'t be played (the video may have been removed).'); },
-      },
-    });
-  }
-  function stop() {
-    epoch++;
-    stopPoll();
-    clearTimeout(stallTimer);
-    try { player?.pauseVideo?.(); } catch { /* not ready */ }
-  }
-  function destroy() {
-    epoch++;
-    stopPoll();
-    clearTimeout(stallTimer);
-    try { player?.destroy?.(); } catch { /* already gone */ }
-    player = null;
-    busy = false;
-    frame.replaceChildren();
-    frame.hidden = true;
-    label.textContent = 'Hear it in the video';
-    say('');
-  }
-  return { el, stop, destroy };
 }
 
 export function quizCard(app, spec) {
@@ -231,23 +129,60 @@ export function quizCard(app, spec) {
 }
 
 export function reviewCard(app, spec) {
-  const { body, card } = shell(app, spec, { label: '🔁 Review' });
   const st = app.state;
   const zh = spec.word;
-  const info = lookupWord(zh) || { zh, syl: [], py: '', gloss: '(no dictionary entry)' };
+  const starredAtStart = isStarred(st, zh);
+  const { body, card } = shell(app, spec, { label: starredAtStart ? '⭐ Review · starred' : '🔁 Review' });
+  if (starredAtStart) card.el.classList.add('starred');
+  // The built-in list, else what was kept when you starred it; a word from the full dictionary loads its meaning below.
+  const kept = st.starred?.[zh];
+  const keptSyl = String(kept?.py || '').split(' ').filter(Boolean);
+  const info = lookupWord(zh) || { zh, syl: keptSyl, py: joinSyllables(keptSyl), gloss: kept?.g || '' };
   const ex = exampleFor(zh);
   const r = K.rec(st, zh) || { iv: 0, ease: 2.5 };
   const preview = (q) => {
-    const sim = { words: { [zh]: { ...r } }, profile: st.profile };
+    const sim = { words: { [zh]: { ...r } }, profile: st.profile, starred: isStarred(st, zh) ? { [zh]: st.starred[zh] } : {} };
     const out = K.grade(sim, zh, q, 0);
     return q === 0 ? '10 min' : fmtDays(out.iv).replace('in ', '');
   };
-  // A word you met in a video: hear the real speaker say it. It sits on the back, so it does not give the answer away.
-  const moment = spec.clip ? momentPlayer(app, spec.clip) : null;
+  // A word you starred or met in a video: hear the real speaker say it. It sits on the back, so it does not give the answer away.
+  const moment = spec.clip ? momentPlayer(app, spec.clip, starredAtStart && kept?.m.some((m) => m.vid === spec.clip.vid) ? { label: 'Watch where you starred it', again: 'Watch it again' } : undefined) : null;
+  // ⭐ Where you starred it: that line (with the word in it), on the back.
+  const starLine = kept?.m.find((m) => m.line) || null;
+  const starredAt = starLine ? h('div.rv-starred',
+    h('div.ws-label', '⭐ Where you starred it'),
+    renderLine(parseLine(starLine.line), app).el,
+    starLine.en ? renderEnglish(starLine.en, { state: { settings: { ...st.settings, english: 'show' } } }) : null,
+    h('div.st-src', starLine.vid ? `🎬 ${starLine.title || 'A video'} · ${clockTime(starLine.start)}` : `📖 ${starLine.title || 'A lesson'}`)) : null;
+  starredAt?.querySelectorAll('.w').forEach((w) => { if (w._tok?.zh === zh) w.classList.add('focus'); });
+  const gloss = h('div.rv-gloss', info.gloss || '…');
+  if (!info.gloss) {
+    cedict(zh).then((list) => {
+      const s = pickSense(list, info.syl);
+      if (!s) { gloss.textContent = '(no dictionary entry)'; return; }
+      info.gloss = s.g;
+      if (!info.syl?.length) { info.syl = s.syl; info.py = s.py; }
+      gloss.textContent = s.g;
+    }).catch(() => { gloss.textContent = '(no dictionary entry)'; });
+  }
+  // Star / unstar right from the card.
+  const starBtn = h('button.rv-star', { type: 'button', onclick: (e) => {
+    e.stopPropagation();
+    if (isStarred(st, zh)) unstarWord(app, zh); else starWord(app, zh, { py: (info.syl || []).join(' '), gloss: info.gloss || '' });
+    syncStar();
+  } });
+  const syncStar = () => {
+    const on = isStarred(st, zh);
+    starBtn.textContent = on ? '★ Starred' : '☆ Star';
+    starBtn.classList.toggle('on', on);
+    starBtn.setAttribute('aria-pressed', String(on));
+    starBtn.title = on ? 'Starred: comes first and more often in reviews. Tap to unstar.' : 'Star it: important to you — it comes first and more often in reviews';
+  };
+  syncStar();
   const back = h('div.rv-back', { hidden: true },
     renderPinyin(info, app),
-    h('div.rv-gloss', info.gloss),
-    ex ? h('div.rv-ex', renderLine(ex.line.tokens, app).el, renderEnglish(ex.line.en, { state: { settings: { ...st.settings, english: 'show' } } })) : null,
+    gloss,
+    starredAt || (ex ? h('div.rv-ex', renderLine(ex.line.tokens, app).el, renderEnglish(ex.line.en, { state: { settings: { ...st.settings, english: 'show' } } })) : null),
     moment?.el,
     h('div.grades',
       [['Again', 0, 'bad'], ['Hard', 1, 'warn'], ['Good', 2, 'good'], ['Easy', 3, 'great']].map(([label, q, cls]) =>
@@ -264,7 +199,7 @@ export function reviewCard(app, spec) {
         } }, h('b', label), h('small', preview(q))))));
   const front = h('button.rv-front', { onclick: (e) => { e.stopPropagation(); flip(); } }, renderWordBig({ ...info, syl: [] }, app), h('span.q-hint', 'Recall it, then tap to check'));
   const flip = () => { back.hidden = false; front.classList.add('flipped'); front.replaceChildren(renderWordBig(info, app)); say(app, info); };
-  body.append(h('div.review', front, back));
+  body.append(h('div.review', h('div.rv-top', starBtn), front, back));
   card.expected = 7000;
   card.deactivate = () => moment?.stop();
   card.destroy = () => moment?.destroy();

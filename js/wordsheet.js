@@ -4,7 +4,9 @@
 // demand), else the word cut into pieces that have one (subtitles join words freely: 我们的, 看一下).
 // Sound: a recording, one the PC makes there and then (npm run dev), or a natural device voice — and when
 // there's none of those, it says so and offers the moment in the video (never a robotic voice).
-import { h, icon, sheet, fmtDays } from './ui.js';
+// ⭐ Star: mark a word as important to you (js/stars.js). It keeps where you starred it, stands out in subtitles and
+// comes first — and more often — in reviews.
+import { h, icon, sheet, fmtDays, toast } from './ui.js';
 import { wordInfo, lookupWord, exampleFor, items, searchWords } from './content.js';
 import { cedict, cedictAvailable, pickSense, breakDown, firstSense } from './cedict.js';
 import { joinSyllables } from './pinyin.js';
@@ -12,6 +14,42 @@ import { renderWordBig, renderPinyin, renderLine, renderEnglish } from './render
 import * as K from './knowledge.js';
 import { bump } from './store.js';
 import { lineCode } from './voices.js';
+import { parseLine } from './text.js';
+import { isStarred, star, unstar, restore, hasMoment, removeMoment, clockTime, starredCount } from './stars.js';
+import { momentPlayer } from './moment.js';
+
+/** Show (or take off) the star on every copy of the word on screen right now, without redrawing anything. */
+function markEverywhere(zh, on) {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('.w').forEach((el) => { if (el._tok?.zh === zh) el.classList.toggle('starred', on); });
+}
+const starsChanged = (app, zh) => {
+  app.store.saveSoon();
+  app.bus.dispatchEvent(new CustomEvent('stars-changed', { detail: { zh } }));
+  app.bus.dispatchEvent(new CustomEvent('words-changed'));
+};
+
+/**
+ * ⭐ Star a word, keeping the moment you're in (if any). A word you hadn't started (or had ignored) goes into your
+ * reviews; one you know stays known. → { added, first } from stars.js.
+ */
+export function starWord(app, zh, { py = '', gloss = '', moment = null } = {}) {
+  const st = app.state;
+  const r = star(st, zh, { py, gloss, moment });
+  const s = K.status(st, zh);
+  if (s === K.UNSEEN || s === K.IGNORED) K.setStatus(st, zh, K.LEARNING);
+  if (r.first) bump(st, 'stars');
+  markEverywhere(zh, true);
+  starsChanged(app, zh);
+  return r;
+}
+/** Take the star off (the word's status stays as it is). → the removed entry, for Undo. */
+export function unstarWord(app, zh) {
+  const e = unstar(app.state, zh);
+  markEverywhere(zh, false);
+  starsChanged(app, zh);
+  return e;
+}
 
 const STATUS_LABEL = { 0: 'New to you', 1: 'Learning', 2: 'Known', 3: 'Ignored' };
 
@@ -27,7 +65,9 @@ async function anyMeaning(piece) {
 
 /**
  * tokOrZh: a word token from a line, or a bare word string.
- * ctx: { itemId, onLookup, noLookup, hear(zh) → a function that plays the moment in the video where it's said, or null }
+ * ctx: { itemId, onLookup, noLookup, hear(zh) → a function that plays the moment in the video where it's said, or null,
+ *        moment: where you are with this word right now ({ vid, start, end, line, en, title } or { item, line, en }) —
+ *        what a ⭐ star keeps }
  */
 export function openWord(app, tokOrZh, ctx = {}) {
   const st = app.state;
@@ -75,16 +115,43 @@ export function openWord(app, tokOrZh, ctx = {}) {
       .promise.then((res) => { if (res === 'none') setAudio('none'); else if (res === 'done') setAudio('idle'); });
   };
 
+  // ⭐ Star: with where you are now. Unstarring can be undone while the sheet is open.
+  const moment = ctx.moment || null;
+  let undo = null; // { entry } right after an unstar
+  let popped = false; // play the star's little pop once, right after starring
+  const players = []; // "watch where you starred it" players, destroyed with the sheet
+  const toggleStar = () => {
+    if (isStarred(st, zh)) {
+      undo = { entry: unstarWord(app, zh) };
+    } else {
+      starWord(app, zh, { py: (info.syl || []).join(' '), gloss: info.name ? '' : info.gloss || '', moment });
+      undo = null;
+      popped = true;
+    }
+    render();
+  };
+
   const body = h('div.word-sheet');
   const render = () => {
     body.replaceChildren();
+    for (const p of players.splice(0)) p.destroy();
     const r = K.rec(st, zh);
     const s = K.status(st, zh);
+    const starred = isStarred(st, zh);
+    const starBtn = !info.name && h('button.icon-btn.ws-star', {
+      class: `${starred ? 'on' : ''} ${starred && popped ? 'pop' : ''}`.trim(),
+      'aria-pressed': String(starred),
+      'aria-label': starred ? 'Starred — tap to unstar' : 'Star this word (important to me)',
+      title: starred ? 'Starred: it stands out and comes first in reviews. Tap to unstar.' : 'Star it: mark it as important to you',
+      onclick: toggleStar,
+    }, starred ? '★' : '☆');
+    popped = false;
     const head = h('div.ws-head',
       h('div.ws-word', renderWordBig(info, app)),
       h('div.ws-meta',
         renderPinyin(info, app),
         h('button.icon-btn', { class: audio === 'recording' ? 'busy' : '', 'aria-busy': String(audio === 'recording'), 'aria-label': audio === 'recording' ? 'Recording it…' : 'Play pronunciation', title: audio === 'recording' ? 'Recording it… (once, then it\'s saved)' : 'Play pronunciation', onclick: () => speakIt(0.75) }, icon('sound')),
+        starBtn,
         hear && h('button.btn.small.ws-hear', { onclick: () => hear(), title: 'Play the line in the video where it\'s said' }, '🎬 Hear it in the video')));
     const noAudio = audio === 'none' && h('div.ws-noaudio', { role: 'status' },
       h('span', '🔇 No recording of this word yet', hear ? ' — hear it said in the video above.' : '.'),
@@ -96,7 +163,7 @@ export function openWord(app, tokOrZh, ctx = {}) {
     else if (meaning === 'parts') {
       gloss = h('div.ws-parts',
         h('div.ws-label', 'Made of'),
-        h('div.ws-part-list', parts.map((p) => h('button.ws-part', { onclick: () => openWord(app, p.zh, { itemId: ctx.itemId, onLookup: ctx.onLookup, hear: ctx.hear }) },
+        h('div.ws-part-list', parts.map((p) => h('button.ws-part', { onclick: () => openWord(app, p.zh, { itemId: ctx.itemId, onLookup: ctx.onLookup, hear: ctx.hear, moment }) },
           h('span.ws-part-zh', { lang: 'zh-CN' }, p.zh), h('span.ws-part-py', p.py), h('span.ws-part-en', firstSense(p.gloss))))));
     } else {
       gloss = h('p.ws-gloss.muted', haveFull
@@ -108,7 +175,7 @@ export function openWord(app, tokOrZh, ctx = {}) {
       !info.name && h('span.chip', { class: `st-${s}` }, STATUS_LABEL[s]),
       r?.s === K.LEARNING && r.due && h('span.chip.soft', `Review ${fmtDays((r.due - Date.now()) / 864e5)}`),
       r && h('span.chip.soft', `Seen ${r.seen}× · looked up ${r.looks}×`));
-    body.append(...[head, gloss, noAudio, chips].filter(Boolean));
+    body.append(...[head, gloss, noAudio, chips, starPanel()].filter(Boolean));
     if (!info.name) {
       const set = (ns) => { K.setStatus(st, zh, ns); app.store.saveSoon(); render(); app.bus.dispatchEvent(new CustomEvent('words-changed')); };
       body.append(h('div.ws-actions',
@@ -136,8 +203,47 @@ export function openWord(app, tokOrZh, ctx = {}) {
       h('a.link-btn', { href: `https://youglish.com/pronounce/${q}/chinese`, target: '_blank', rel: 'noopener', title: 'Hear it in real YouTube videos' }, 'YouGlish ', icon('ext')),
       h('a.link-btn', { href: `https://translate.google.com/?sl=zh-CN&tl=en&text=${q}`, target: '_blank', rel: 'noopener' }, 'Translate ', icon('ext'))));
   };
+  /** Under the chips: what the star means, where you starred it (each moment can be watched again), or Undo. */
+  function starPanel() {
+    if (info.name) return null;
+    if (undo) {
+      return h('div.ws-starbox.undo', { role: 'status' },
+        h('span', `Unstarred ${zh}.`),
+        h('button.btn.small', { onclick: () => { restore(st, zh, undo.entry); undo = null; markEverywhere(zh, true); starsChanged(app, zh); render(); } }, '↩ Undo'));
+    }
+    if (!isStarred(st, zh)) {
+      // The first few times: say what a star does, and the quick way to give one.
+      if (starredCount(st) >= 3 || !moment) return null;
+      return h('p.ws-tip', '☆ Star words that matter to you: they get a gold star in subtitles and come first in your reviews. Quicker: press and hold a word in the subtitles.');
+    }
+    const e = st.starred[zh];
+    const canAdd = moment && !hasMoment(st, zh, moment);
+    const rows = e.m.map((m) => {
+      const tokens = parseLine(m.line || '');
+      const line = tokens.length ? renderLine(tokens, app) : null;
+      line?.el.querySelectorAll('.w').forEach((w) => { if (w._tok?.zh === zh) w.classList.add('focus'); });
+      // This video's own moment plays in the video behind the sheet; any other video gets a small player.
+      const here = m.vid && moment?.vid === m.vid && hear;
+      const player = m.vid && !here ? momentPlayer(app, m, { label: 'Watch it', again: 'Watch again' }) : null;
+      if (player) players.push(player);
+      return h('div.ws-moment',
+        line && h('div.ws-moment-line', line.el),
+        m.en && h('div.ws-moment-en', m.en),
+        h('div.ws-moment-foot',
+          h('span.ws-moment-src', m.vid ? `🎬 ${m.title || 'A video'} · ${clockTime(m.start)}` : `📖 ${m.title || 'A lesson'}`),
+          here && h('button.btn.small', { onclick: () => hear() }, '▶ Hear it here'),
+          h('button.ws-moment-x', { 'aria-label': 'Forget this moment', title: 'Forget this moment (the word stays starred)', onclick: () => { removeMoment(st, zh, m); starsChanged(app, zh); render(); } }, '×')),
+        player?.el);
+    });
+    return h('div.ws-starbox',
+      h('div.ws-label', e.m.length ? `⭐ Where you starred it${e.m.length > 1 ? ` (${e.m.length})` : ''}` : '⭐ Starred'),
+      h('p.ws-star-note', 'It has a gold star wherever it shows up, and comes first — and more often — in your reviews.'),
+      ...rows,
+      canAdd && h('button.btn.small.ws-addmoment', { onclick: () => { starWord(app, zh, { moment }); toast('⭐ Saved this moment too'); render(); } }, '＋ Keep this moment too'));
+  }
+
   render();
-  const opened = sheet(body, { label: `Word: ${zh}` });
+  const opened = sheet(body, { label: `Word: ${zh}`, onClose: () => { for (const p of players.splice(0)) p.destroy(); } });
   speakIt(Math.min(0.9, st.settings.rate));
   if (meaning === 'looking') lookUp().catch(() => { meaning = 'missing'; }).then(render);
   return opened;

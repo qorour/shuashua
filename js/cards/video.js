@@ -15,6 +15,7 @@ import {
 import { renderLine, renderEnglish } from '../render.js';
 import { shell, standardRail, railButton, afterSheetCloses } from './base.js';
 import { openWordSearch } from '../wordsheet.js';
+import { lineOf } from '../stars.js';
 import { loadSubs, subsInfo, hasSubs as hasUsableSubs } from '../subs.js';
 
 const ERRORS = {
@@ -536,10 +537,23 @@ export function videoCard(app, spec) {
    * For the word sheet: a function that plays the line where `zh` is said (the one on screen if it has it), then
    * pauses again — or null when the video isn't in Mandarin (an English video never says the Chinese word).
    */
+  /** The subtitle line with `zh` in it: the one on screen if it has it, else the first. → index or -1. */
+  const cueWith = (zh) => {
+    if (!v.subs?.length || !zh) return -1;
+    const has = (c) => c.tokens.some((t) => t.t === 'w' && t.zh.includes(zh));
+    return cueIdx >= 0 && has(v.subs[cueIdx]) ? cueIdx : v.subs.findIndex(has);
+  };
+  /** Where you are with `zh` right now — this video, its line and when it's said — for a ⭐ star to keep (null: no line has it). */
+  card.momentFor = (zh) => {
+    if (isIG) return null;
+    const i = cueWith(zh);
+    if (i < 0) return null;
+    const c = v.subs[i];
+    return { vid: v.vid, start: c.start, end: c.end, line: lineOf(c.tokens), en: c.en || '', title: v.title || '' };
+  };
   card.hearWord = (zh) => {
     if (!zhAudio || isIG || !v.subs?.length || !zh) return null;
-    const has = (c) => c.tokens.some((t) => t.t === 'w' && t.zh.includes(zh));
-    const i = cueIdx >= 0 && has(v.subs[cueIdx]) ? cueIdx : v.subs.findIndex(has);
+    const i = cueWith(zh);
     if (i < 0) return null;
     return () => {
       if (!ready) return;

@@ -5,6 +5,7 @@ import { streakDays, topTopics } from '../recommender.js';
 import { todayKey } from '../store.js';
 import { transcript } from '../cards/base.js';
 import * as K from '../knowledge.js';
+import { starredCount } from '../stars.js';
 import { SKILLS, accuracy, answers, weakest } from '../skills.js';
 
 export function renderMe(app, root) {
@@ -43,6 +44,7 @@ export function renderMe(app, root) {
       stat('🔥', streak, streak === 1 ? 'day streak' : 'day streak'),
       stat('⏱️', `${mins}/${goal}`, 'minutes today'),
       stat('✅', known, `words known (of ${totalVocab} HSK 1–3)`),
+      stat('⭐', starredCount(st), 'starred words', '#/words', () => { app.wordsFilter = 'starred'; }),
       stat('📌', learning, 'learning'),
       stat('🔁', due, 'due for review', '#/review'),
       stat('🎯', `HSK ${st.profile.level.toFixed(1)}`, 'estimated level')),
@@ -74,8 +76,8 @@ export function renderMe(app, root) {
         : h('p.muted.small', Object.keys(SKILLS).some((k) => answers(st, k) >= 1) ? 'Lower bars get a little more practice in the feed. A clear focus shows here once a few skills have 4+ answers.' : 'Answer a few drills and this fills in.'));
   }
 
-  function stat(emoji, value, label, href) {
+  function stat(emoji, value, label, href, onclick = null) {
     const inner = [h('span.st-emoji', emoji), h('b', String(value)), h('span', label)];
-    return href ? h('a.stat', { href }, inner) : h('div.stat', inner);
+    return href ? h('a.stat', { href, onclick }, inner) : h('div.stat', inner);
   }
 }

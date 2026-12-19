@@ -4,6 +4,7 @@ import { h } from './ui.js';
 import { parseSyllable } from './pinyin.js';
 import { wordInfo, wordLevel } from './content.js';
 import * as K from './knowledge.js';
+import { isStarred } from './stars.js';
 
 export function toneClass(syl) {
   return `tc${parseSyllable(syl).tone}`;
@@ -30,11 +31,12 @@ export function renderLine(tokens, app, { big = false, cls = '', forcePinyin = f
     const p = info.name ? 1 : K.pKnown(st, tok.zh, wordLevel(tok.zh));
     const s = K.status(st, tok.zh);
     const showPy = mode === 'all' || (mode === 'smart' && p < 0.75);
+    const starred = isStarred(st, tok.zh);
     const w = h('span.w', {
       role: 'button',
       tabindex: '-1',
-      class: [info.name ? 'name' : '', s === K.LEARNING ? 'learning' : '', !info.name && s !== K.KNOWN && p < 0.5 ? 'new' : '', showPy ? 'pys' : 'pyh'].filter(Boolean).join(' '),
-      'aria-label': `${tok.zh} ${info.py}${info.gloss ? ', ' + info.gloss : ''}`,
+      class: [info.name ? 'name' : '', s === K.LEARNING ? 'learning' : '', !info.name && s !== K.KNOWN && p < 0.5 ? 'new' : '', starred ? 'starred' : '', showPy ? 'pys' : 'pyh'].filter(Boolean).join(' '),
+      'aria-label': `${tok.zh} ${info.py}${info.gloss ? ', ' + info.gloss : ''}${starred ? ', starred' : ''}`,
     });
     w._tok = tok;
     const chars = [...tok.zh];
@@ -47,6 +49,7 @@ export function renderLine(tokens, app, { big = false, cls = '', forcePinyin = f
     });
     el.append(w);
   }
+  el._tokens = tokens; // the line a tapped word came from (a ⭐ star keeps it as where you starred it)
   return { el, charMap };
 }
 

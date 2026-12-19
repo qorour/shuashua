@@ -115,6 +115,16 @@ This logic is in `js/knowledge.js`.
 - **"Smart" pinyin** only shows pinyin above words you probably don't know yet, so it fades as you learn.
 - The **Words** page shows progress per HSK level (based on the HSK 2.0 lists for levels 1–3, plus everyday extras).
 
+### ⭐ Starred words
+
+Star the words that matter to you. Tap ☆ in a word's pop-up, or **press and hold a word** in any subtitle or lesson line. The hold works without pausing the video: a star pops out of the word.
+
+- **The star keeps where you starred it:** the video, the subtitle line and the time, or the lesson line. Star the same word in another video and that moment is kept too. The pop-up lists them under *Where you starred it*, each with **Watch it**, and × forgets one moment. Unstarring can be undone while the pop-up is open.
+- **It stands out everywhere:** a gold underline and a small ★ in subtitles, lessons and examples, and ★ in the Words list.
+- **It leads in reviews:** due starred words come first, and their review gaps grow at 60% of the usual pace, so they come back more often. A starred word you hadn't started yet goes straight into your reviews. Review cards for starred words have a gold ring, show the line you starred them in, and replay that moment. **Review → ⭐ Practise starred** drills all of them, due or not.
+- **They come back in the feed:** *⭐ A word you starred* cards show the line where you starred it with the word blanked out. You pick it from four words, other starred words among them, then watch the moment again. Starring words inside a video also counts as liking that video a little.
+- **Words → ⭐ Starred** lists them, newest first, with their lines. **Me** shows how many you have.
+
 ## Subtitles: made by ShuaShua, on your PC
 
 Every video in the feed has ShuaShua's own subtitles: timed lines of tap-able hanzi with pinyin over every word, and the English line under them, synced to the video. On an English video the English line is what they're saying, so you can match it to the Chinese. Tap **EN** on any video to hide or show the English line. **Settings → Pinyin on videos** (All / Smart / Off) and **English on videos** (Show / Tap / Off) change the defaults. Tap a word for its meaning and to add it to your reviews (the video pauses), tap the line around it to hear it again, ←/→ jump a line, 🐢 (or `S`) plays at 0.75×. YouTube's own captions aren't used: they're rate-limited and not interactive.
@@ -191,6 +201,8 @@ js/cards/*                  card types (clip, video, quiz, speak, …)
 js/views/*                  setup, words, review, progress, settings, add
 js/tts.js, voices.js         recorded neural voices, words recorded on demand, natural device-voice fallback
 js/wordsheet.js, cedict.js  the word sheet; the full dictionary (data/cedict/), loaded a piece at a time
+js/stars.js, cards/starred.js  ⭐ starred words (and where you starred them); the "word you starred" card
+js/moment.js                "Watch the moment": a few seconds of a video in a small player
 js/speech.js, pitch.js      speech checks, tone curves
 js/images.js, cards/picture.js   photos, reel footage, picture cards
 js/subs.js                  loads the subtitles shown under videos (data/subs/)

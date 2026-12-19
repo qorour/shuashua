@@ -213,6 +213,9 @@ const { lookupWord } = await import('../../js/content.js');
 const Y = await import('../../js/youtube.js');
 const { videoCard } = await import('../../js/cards/video.js');
 const { quizCard, reviewCard } = await import('../../js/cards/interactive.js');
+const { starredCard } = await import('../../js/cards/starred.js');
+const Stars = await import('../../js/stars.js');
+const Know = await import('../../js/knowledge.js');
 
 // ═══ helpers for the card tests ═════════════════════════════════════════════
 function makeApp() {
@@ -816,6 +819,87 @@ test('video card: an Instagram reel takes taps itself and keeps a strip to swipe
 });
 
 // ═══ quiz: "Hear it in the video" ═══════════════════════════════════════════
+// ═══ ⭐ starred words ════════════════════════════════════════════════════════
+test('starred card: the word is blanked in its line; an answer fills it back in, grades it and is remembered', async () => {
+  await withCards(async ({ app }) => {
+    const line = '我[wǒ] 最[zuì] 喜欢[xǐ huan] 火锅[huǒ guō]！';
+    Stars.star(app.state, '火锅', { moment: { vid: 'aaaaaaaaaaa', start: 10, end: 12, line, en: 'I love hotpot', title: 'Hotpot night' } });
+    Know.setStatus(app.state, '火锅', Know.LEARNING);
+    const spec = { key: 'starred:火锅', type: 'starred', word: '火锅', moment: app.state.starred['火锅'].m[0], options: ['饺子', '火锅', '米饭', '好看'] };
+    const card = starredCard(app, spec);
+    await show(card, app);
+    assert.ok(q(card, '.st-blank'), 'a gap where the word was');
+    assert.ok(!card.el.querySelectorAll('.q-line .w').some((w) => w._tok.zh === '火锅'), 'the word itself is hidden');
+    assert.match(q(card, '.st-src').textContent, /Hotpot night · 0:10/);
+    assert.equal(q(card, '.moment-btn'), null, 'the moment stays hidden until you answer (it would give the word away)');
+    const before = app.state.words['火锅'].due;
+    const opts = card.el.querySelectorAll('.opt');
+    click(opts[0]); // 饺子: wrong
+    assert.ok(opts[0].classList.contains('wrong'));
+    assert.ok(opts[1].classList.contains('right'), 'the right one is shown');
+    const back = card.el.querySelectorAll('.q-line .w').find((w) => w._tok.zh === '火锅');
+    assert.ok(back && back.classList.contains('starred') && back.classList.contains('focus'), 'the word is back in its line, starred');
+    assert.equal(q(card, '.st-blank'), null);
+    assert.ok(app.state.words['火锅'].due !== before && app.state.words['火锅'].lapses === 1, 'a miss counts as a lapse for a word you are learning');
+    assert.equal(app.state.starred['火锅'].miss, 1);
+    assert.ok(app.state.starred['火锅'].seen);
+    assert.ok(q(card, '.moment-btn'), 'now: watch where you starred it');
+    assert.ok(!q(card, '.feedback').textContent.includes('undefined'));
+    click(opts[1]);
+    assert.equal(app.state.starred['火锅'].ok, undefined, 'one answer per card');
+    card.destroy();
+  });
+});
+
+test('review card: a starred word says so, shows where it was starred, and the star can be taken off right there', async () => {
+  await withCards(async ({ app }) => {
+    const line = '我[wǒ] 想[xiǎng] 吃[chī] 饺子[jiǎo zi]';
+    Know.setStatus(app.state, '饺子', Know.LEARNING);
+    Stars.star(app.state, '饺子', { moment: { item: 'clip-1', line, en: 'I want dumplings', title: 'Dinner' } });
+    const card = reviewCard(app, { key: 'rv:饺子', type: 'review', word: '饺子' });
+    await show(card, app);
+    assert.match(q(card, '.kind').textContent, /⭐ Review · starred/);
+    assert.ok(card.el.classList.contains('starred'));
+    const starBtn = q(card, '.rv-star');
+    assert.equal(starBtn.getAttribute('aria-pressed'), 'true');
+    assert.ok(q(card, '.rv-starred'), 'where you starred it (on the back)');
+    assert.ok(q(card, '.rv-back').hidden, 'the back stays hidden until you flip');
+    assert.match(q(card, '.rv-starred .st-src').textContent, /Dinner/);
+    click(starBtn);
+    assert.equal(Stars.isStarred(app.state, '饺子'), false);
+    assert.equal(starBtn.getAttribute('aria-pressed'), 'false');
+    click(starBtn);
+    assert.equal(Stars.isStarred(app.state, '饺子'), true);
+    // a plain review card has no starred block
+    const plain = reviewCard(app, { key: 'rv:米饭', type: 'review', word: '米饭' });
+    assert.equal(q(plain, '.rv-starred'), null);
+    assert.match(q(plain, '.kind').textContent, /🔁 Review/);
+    // a lesson moment (no video): nothing to watch, and nothing odd printed where the player would be
+    const spec = { key: 'starred:饺子', type: 'starred', word: '饺子', moment: { item: 'clip-1', line, en: 'I want dumplings', title: 'Dinner' }, options: ['饺子', '火锅', '米饭', '好看'] };
+    const sc = starredCard(app, spec);
+    await show(sc, app);
+    click(sc.el.querySelectorAll('.opt')[0]);
+    assert.equal(q(sc, '.moment-btn'), null);
+    assert.ok(!q(sc, '.feedback').textContent.includes('undefined'), q(sc, '.feedback').textContent);
+    assert.ok(sc.el.querySelectorAll('.opt')[0].classList.contains('right'));
+  });
+});
+
+test('video card: momentFor gives the line a word is in, so a star can keep it', async () => {
+  await withCards(async ({ app, clock }) => {
+    const video = libVideo({ title: 'Street food', subs: [cue(0, 5), cue(5, 9, '你[nǐ] 好[hǎo]', 'Hi')] });
+    const card = videoCard(app, { type: 'video', video });
+    await show(card, app);
+    const p = FakePlayer.last;
+    p.ready();
+    p.t = 6;
+    clock.tick(200);
+    assert.deepEqual(card.momentFor('好'), { vid: 'abcdefghijk', start: 5, end: 9, line: '你[nǐ] 好[hǎo]', en: 'Hi', title: 'Street food' });
+    assert.equal(card.momentFor('吃').start, 0, 'a word not on screen: the line it is in');
+    assert.equal(card.momentFor('不在'), null);
+  });
+});
+
 test('quiz card: a clip gets a "Hear it in the video" control that only loads when tapped', async () => {
   await withCards(async ({ app, clock }) => {
     const info = lookupWord('想');

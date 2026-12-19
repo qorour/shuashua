@@ -45,6 +45,7 @@ export function defaultState(now = Date.now()) {
     daily: {},
     broken: {}, // video id → { t, code }: it failed to play (code = YouTube's error number, or 'load')
     met: {}, // word → [{ vid, start, end, t }]: the video moments where you met it (newest first, a few per word)
+    starred: {}, // ⭐ word → { t, last, py, g, m: [where you starred it] }: words you marked as important — see js/stars.js
     speaking: [],
     flags: {},
     skills: {}, // per-skill accuracy (listening, vocab, tones, grammar, speaking) — see js/skills.js

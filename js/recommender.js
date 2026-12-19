@@ -12,6 +12,8 @@ import * as K from './knowledge.js';
 import * as S from './skills.js';
 import { todayKey, isBroken } from './store.js';
 import { hasSubs } from './subs.js';
+import { starredWords, starredClip } from './stars.js';
+import { parseLine } from './text.js';
 
 let rnd = Math.random;
 export const setRandom = (fn) => { rnd = fn; };
@@ -442,6 +444,7 @@ function buildCard(type, state, session, ctx, videos, now, due) {
   if (LESSON_TYPES.includes(type)) return lessonCard(state, session, type, ctx, now);
   if (type === 'quiz') return quizCard(state, now);
   if (type === 'review') return reviewSpec(state, due, now);
+  if (type === 'starred') return starredSpec(state, session, now);
   if (type === 'speak') return speakCard(state, session, now);
   if (type === 'checkin') return checkinCard(state, now);
   if (type === 'tone') return toneCard(state, now);
@@ -458,8 +461,48 @@ function buildCard(type, state, session, ctx, videos, now, due) {
   return null;
 }
 
-/** The video moment where you met a word ({ vid, start, end }), unless that video can't play now. null when there is none. */
-export const reviewClip = (state, zh, now = Date.now()) => K.metClip(state, zh, (vid) => isBroken(state, vid, now));
+/**
+ * The video moment for a word's review ({ vid, start, end }): where you ⭐ starred it, else where you met it — unless
+ * that video can't play now. null when there is none.
+ */
+export const reviewClip = (state, zh, now = Date.now()) => {
+  const skip = (vid) => isBroken(state, vid, now);
+  return starredClip(state, zh, skip) || K.metClip(state, zh, skip);
+};
+
+// ── ⭐ a word you starred: fill the gap in the line where you starred it ──────
+const STARRED_REST = 12 * HOUR; // the same starred word comes back in a card at most twice a day
+/** Starred words that can make a card now: one of their moments has a line with the word in it. */
+function starredCandidates(state, now) {
+  return starredWords(state).filter((e) => !(e.seen && now - e.seen < STARRED_REST) && e.m.some((m) => lineHas(m.line, e.zh)));
+}
+const lineHas = (line, zh) => Boolean(line) && parseLine(line).some((t) => t.t === 'w' && t.zh === zh);
+export const starredReady = (state, now = Date.now()) => starredWords(state).length >= 1 && starredCandidates(state, now).length > 0;
+
+/**
+ * A "⭐ a word you starred" card: the line where you starred it with the word blanked out, and four words to pick
+ * from (other starred words first, so they're told apart). Words you're learning and haven't seen in a while come first.
+ */
+export function starredSpec(state, session, now = Date.now()) {
+  const cands = starredCandidates(state, now).filter((e) => !session?.keys?.has(`starred:${e.zh}`));
+  if (!cands.length) return null;
+  const weight = (e) => {
+    const r = state.words[e.zh];
+    const dueSoon = r?.s === K.LEARNING && r.due <= now + 6 * HOUR ? 2 : r?.s === K.LEARNING ? 1.2 : 0.6;
+    const rest = e.seen ? Math.min(3, (now - e.seen) / DAY) : 3;
+    return dueSoon * (0.5 + rest) * (1 + (e.miss || 0) * 0.3);
+  };
+  const pick = weightedPick(Object.fromEntries(cands.map((e) => [e.zh, weight(e)])));
+  const e = cands.find((x) => x.zh === pick) || cands[0];
+  const moment = e.m.find((m) => lineHas(m.line, e.zh));
+  const len = [...e.zh].length;
+  const others = starredWords(state).map((x) => x.zh).filter((zh) => zh !== e.zh && !moment.line.includes(zh));
+  const sameLen = (zh) => Math.abs([...zh].length - len) <= 1;
+  const fromVocab = shuffle([...vocab().values()].filter((w) => w && w.zh !== e.zh && w.gloss && [...w.zh].length === len && !moment.line.includes(w.zh)).map((w) => w.zh)).slice(0, 12);
+  const distract = [...shuffle(others.filter(sameLen)), ...fromVocab].filter((zh, i, a) => a.indexOf(zh) === i).slice(0, 3);
+  if (distract.length < 2) return null;
+  return { key: `starred:${e.zh}`, type: 'starred', word: e.zh, moment, options: shuffle([e.zh, ...distract]), why: '⭐ A word you starred' };
+}
 
 /** A flashcard for the most overdue word. If you met it in a video, the card can replay that moment (`clip`). */
 export function reviewSpec(state, due = K.dueWords(state), now = Date.now()) {
@@ -488,6 +531,7 @@ function learningCard(state, session, ctx, now) {
   const w = { ...LEARN_SLOT };
   w.review = due.length ? Math.min(6, 2 + 0.5 * due.length) : 0;
   w.checkin = checkinWords(state).length >= 6 ? 2 : 0;
+  w.starred = starredReady(state, now) ? 1.6 : 0; // ⭐ words you starred come back in the line you starred them in
   if (!state.settings.speaking) w.speak = 0;
   if (!ctx.pictures?.length) w.picture = 0;
   for (const t of ['clip', 'fact']) w[t] *= 0.3 + 0.7 * freshShare(state, t, now);
@@ -862,6 +906,7 @@ export function learn(state, spec, signals, now = Date.now(), session = null) {
     if (signals.liked) e += 0.35;
     if (signals.saved) e += 0.25;
     e += 0.08 * Math.min(signals.lookups || 0, 3) + 0.12 * Math.min(signals.replays || 0, 2);
+    e += 0.15 * Math.min(signals.stars || 0, 2); // you ⭐ starred words in it: it mattered to you
   }
   e = Math.max(-1, Math.min(1, e));
   const lr = signals.notInterested ? 0.35 : 0.12;

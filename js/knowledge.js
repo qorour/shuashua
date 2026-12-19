@@ -6,11 +6,14 @@
 //                    seen (times shown) · pass (shown, not looked up) · looks (lookups) · last · first
 //                    wild (light reviews from videos since your last real answer) · dueTap (when you looked
 //                    it up while it was due for review)
+import { isStarred } from './stars.js';
+
 export const UNSEEN = 0, LEARNING = 1, KNOWN = 2, IGNORED = 3;
 const DAY = 864e5;
 const HOUR = 36e5;
 const MIN = 6e4;
 export const KNOWN_AFTER_DAYS = 21; // interval at which a learning word graduates to "known"
+export const STAR_PACE = 0.6; //       ⭐ starred words: review gaps grow at 60% of the usual pace
 
 export function rec(state, zh) {
   return state.words[zh] || null;
@@ -96,6 +99,8 @@ export function grade(state, zh, q, now = Date.now()) {
   if (q === 1) { r.iv = r.iv < 1 ? 0.5 : Math.max(1, r.iv * 1.2); r.ease = Math.max(1.3, r.ease - 0.15); }
   else if (q === 2) r.iv = r.iv < 1 ? 1 : r.iv < 3 ? 3 : r.iv * r.ease;
   else { r.iv = r.iv < 1 ? 4 : r.iv * r.ease * 1.3; r.ease += 0.15; }
+  // ⭐ A word you starred comes back sooner: its gaps grow at a slower pace (so it also takes longer to count as known).
+  if (isStarred(state, zh)) r.iv = Math.max(0.3, r.iv * STAR_PACE);
   r.iv = Math.round(r.iv * 10) / 10;
   r.due = now + r.iv * DAY;
   r.s = r.iv >= KNOWN_AFTER_DAYS ? KNOWN : LEARNING;
@@ -236,10 +241,11 @@ export function setStatus(state, zh, s, now = Date.now()) {
   return r;
 }
 
+/** Words due for review, ⭐ starred ones first, then the most overdue. */
 export function dueWords(state, now = Date.now()) {
   return Object.entries(state.words)
     .filter(([, r]) => r.s === LEARNING && r.due <= now)
-    .sort((a, b) => a[1].due - b[1].due)
+    .sort((a, b) => (isStarred(state, b[0]) - isStarred(state, a[0])) || a[1].due - b[1].due)
     .map(([zh]) => zh);
 }
 

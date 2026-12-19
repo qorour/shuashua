@@ -3,12 +3,13 @@
 // that back into the algorithm + your vocabulary model when you move on.
 import { h, toast } from './ui.js';
 import { createCard } from './cards/index.js';
-import { openWord } from './wordsheet.js';
+import { openWord, starWord } from './wordsheet.js';
+import { isStarred, hasMoment, lineOf } from './stars.js';
 import * as R from './recommender.js';
 import * as K from './knowledge.js';
 import { bump, brokenAt } from './store.js';
 import { lineCode } from './voices.js';
-import { measurePhrase } from './content.js';
+import { measurePhrase, wordInfo } from './content.js';
 
 const AHEAD = 4;
 const KEEP_BEHIND = 12;
@@ -372,9 +373,65 @@ export class Feed {
     return card;
   }
 
+  /**
+   * Where you are with a tapped word, for a ⭐ star to keep: a video card knows its subtitle line and time
+   * (card.momentFor); any other card gives the line the word is in.
+   */
+  momentOf(card, w) {
+    const zh = w._tok.zh;
+    const fromCard = card?.momentFor?.(zh);
+    if (fromCard) return fromCard;
+    const line = w.closest('.zh-line');
+    if (!line?._tokens) return null;
+    const item = card?.spec.item;
+    const en = line.parentElement?.querySelector('.en-line')?.textContent || '';
+    return { item: item?.id || null, line: lineOf(line._tokens), en, title: item?.en || '' };
+  }
+
+  /** Press and hold a word: ⭐ star it on the spot, with this moment — the video keeps playing. */
+  bindLongPress() {
+    const HOLD_MS = 480;
+    let timer = null;
+    let start = null;
+    this.suppressClick = false;
+    const cancel = () => { clearTimeout(timer); timer = null; start = null; };
+    this.scroller.addEventListener('pointerdown', (e) => {
+      this.suppressClick = false; // a new press: whatever the last one was, it's over
+      const w = e.target.closest('.w');
+      if (!w?._tok || w.classList.contains('name') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      cancel();
+      start = { x: e.clientX, y: e.clientY };
+      timer = setTimeout(() => { timer = null; this.starHeld(w); }, HOLD_MS);
+    });
+    this.scroller.addEventListener('pointermove', (e) => { if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel(); });
+    for (const t of ['pointerup', 'pointercancel', 'pointerleave']) this.scroller.addEventListener(t, cancel);
+    this.scroller.addEventListener('scroll', cancel, { passive: true });
+    // A long press must not also open the word sheet, nor bring up the phone's text menu.
+    this.scroller.addEventListener('click', (e) => { if (this.suppressClick) { this.suppressClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
+    this.scroller.addEventListener('contextmenu', (e) => { if (e.target.closest('.w')) e.preventDefault(); });
+  }
+
+  starHeld(w) {
+    this.suppressClick = true; // however long you keep holding: the click when you let go is swallowed (the next press resets it)
+    const card = this.cards.find((c) => c.el === w.closest('.card'));
+    const tok = w._tok;
+    const moment = this.momentOf(card, w);
+    const already = isStarred(this.app.state, tok.zh);
+    if (already && (!moment || hasMoment(this.app.state, tok.zh, moment))) { toast(`⭐ ${tok.zh} is already starred — tap it to see where`, 2200); return; }
+    const info = wordInfo(tok);
+    starWord(this.app, tok.zh, { py: (info.syl || []).join(' '), gloss: info.gloss || '', moment });
+    if (card) card.signals.stars = (card.signals.stars || 0) + 1;
+    navigator.vibrate?.(12);
+    const burst = h('span.star-burst', { 'aria-hidden': 'true' }, '★');
+    w.append(burst);
+    setTimeout(() => burst.remove(), 900);
+    toast(already ? `⭐ Kept this moment for ${tok.zh} too` : `⭐ ${tok.zh} starred — it'll stand out and come first in your reviews`, 2600);
+  }
+
   bindTaps() {
     let lastTap = 0;
     let timer = null;
+    this.bindLongPress();
     this.scroller.addEventListener('click', (e) => {
       const w = e.target.closest('.w');
       const cardEl = e.target.closest('.card');
@@ -383,8 +440,8 @@ export class Feed {
         e.stopPropagation();
         if (card) {
           card.signals.lookups++;
-          // A video in Mandarin can play the moment the word is said (card.hearWord).
-          openWord(this.app, w._tok, { itemId: card.spec.item?.id, onLookup: (zh) => card.looked.add(zh), hear: card.hearWord ? (zh) => card.hearWord(zh) : null });
+          // A video in Mandarin can play the moment the word is said (card.hearWord); a star keeps where you are (momentOf).
+          openWord(this.app, w._tok, { itemId: card.spec.item?.id, onLookup: (zh) => card.looked.add(zh), hear: card.hearWord ? (zh) => card.hearWord(zh) : null, moment: this.momentOf(card, w) });
         } else openWord(this.app, w._tok);
         return;
       }

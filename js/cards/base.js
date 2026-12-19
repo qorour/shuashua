@@ -17,7 +17,7 @@ export const TYPE_LABEL = {
   story: '📖 Story', dialogue: '💬 Dialogue', series: '🎬 Series', fact: '💡 你知道吗？', grammar: '🧩 Grammar', slang: '🔥 Slang',
   idiom: '🏮 Idiom', hanzi: '✍️ Character', video: '📺 Video', quiz: '❓ Quiz', review: '🔁 Review', speak: '🗣️ Speak',
   checkin: '🧠 Check-in', tone: '🎵 Tones', milestone: '🏆', custom: '📝 Yours', picture: '🖼️ 看图 Picture',
-  reel: '🎞️ 配音 Reel', listen: '🎧 听力 Listening', speed: '⚡ Speed round', measure: '📏 量词 Measure word', supply: '🎬 Videos',
+  reel: '🎞️ 配音 Reel', listen: '🎧 听力 Listening', speed: '⚡ Speed round', measure: '📏 量词 Measure word', supply: '🎬 Videos', starred: '⭐ Starred word',
 };
 
 /** What a screen reader says for a card: "Video: Angry Birds in Real Life — MrBeast", "Quiz", "Story: Grandma's video call". */
