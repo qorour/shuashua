@@ -54,7 +54,7 @@ WINDOW_SECONDS = 75  # a longer one: this much, from where the most is said
 LLM_RETRY_SECONDS = 30 * 60  # after the translator LLM failed to load (network…), try it again this much later
 
 HAN = re.compile(r'[㐀-鿿]')
-# Credits and sign-offs Whisper makes up over music or silence — wrong wherever they appear.
+# Credits and sign-offs: Whisper makes up over music or silence, wrong wherever they appear.
 BOGUS = re.compile(r'(字幕(由|製作|制作|提供)|請不吝|请不吝|明镜|明鏡|優優|优优独播|amara\.org)', re.I)
 # Things people really do say ("thanks for watching", "记得点赞订阅") and Whisper also makes up. Only a
 # hallucination when that is most of the line, or the model wasn't sure of it (see is_hallucination).
@@ -87,7 +87,7 @@ def to_simplified(text):
         try:
             from opencc import OpenCC
             _t2s = OpenCC('t2s')
-        except Exception:  # noqa: BLE001 — optional
+        except Exception:  # noqa: BLE001 (optional)
             _t2s = False
     return _t2s.convert(text) if _t2s else text
 
@@ -120,7 +120,7 @@ LIMITS = {
 
 def chunk_words(words, lang):
     """[(start, end, text)] words → subtitle-sized chunks [{start, end, text}]: split at sentence ends,
-    at commas once a chunk is long enough, at pauses, and — when a chunk gets too long — at its last
+    at commas once a chunk is long enough, at pauses, and (when a chunk gets too long) at its last
     comma or pause rather than mid-phrase (half sentences translate badly)."""
     lim = LIMITS[lang]
     join = (lambda ws: ''.join(w[2] for w in ws).strip()) if lang == 'en' else (lambda ws: ''.join(w[2].strip() for w in ws))
@@ -172,7 +172,7 @@ def chunk_words(words, lang):
 
 def is_hallucination(text, avg_logprob=None, no_speech_prob=None):
     """Made-up credit lines always; sign-off phrases only when they are most of the line (60 %+ of its
-    characters) or Whisper was unsure of the line — a real sentence that mentions 转发 is kept."""
+    characters) or Whisper was unsure of the line: a real sentence that mentions 转发 is kept."""
     text = text or ''
     if BOGUS.search(text):
         return True
@@ -247,7 +247,7 @@ class LLM:
             batch = lines[i:i + 16]
             got = parse_numbered(self._chat(system + ' The numbered lines are consecutive parts of one video: translate each line on its own '
                                             '(never merge or split lines) and reply with exactly the same numbers, one per line, '
-                                            'as  N. translation  — nothing else.',
+                                            'as  N. translation  and nothing else.',
                                             head + '\n'.join(f'{k + 1}. {t}' for k, t in enumerate(batch)), 60 + 60 * len(batch)), len(batch))
             if any(g is None for g in got):
                 got = [self._one(system, head, lines, i + k) for k in range(len(batch))]
@@ -293,7 +293,7 @@ _llm_failed_at = None
 def translator(kind):
     """The translator to use. If the LLM can't be loaded it is OPUS-MT for this job; llama.cpp not being
     installed is permanent (until setup runs), anything else (a network error while downloading the model…)
-    is tried again after LLM_RETRY_SECONDS — one hiccup must not mean rougher subtitles for days."""
+    is tried again after LLM_RETRY_SECONDS: one hiccup must not mean rougher subtitles for days."""
     global _llm_failed_at
     if kind != 'llm':
         if kind not in _translators:
@@ -309,7 +309,7 @@ def translator(kind):
     except ImportError as err:  # llama.cpp isn't installed
         log(f'LLM translator unavailable ({err}); using OPUS-MT')
         _translators['llm'] = translator('opus')
-    except Exception as err:  # noqa: BLE001 — network, download or load problem: OPUS now, the LLM again later
+    except Exception as err:  # noqa: BLE001 (network, download or load problem: OPUS now, the LLM again later)
         _llm_failed_at = time.time()
         log(f'LLM translator unavailable ({err}); using OPUS-MT for now, trying the LLM again in {LLM_RETRY_SECONDS // 60} min')
         return translator('opus')
@@ -396,7 +396,7 @@ def choose_language(probs, hint=None):
     en, zh = probs.get('en', 0.0), probs.get('zh', 0.0)
     top, p = max(probs.items(), key=lambda kv: kv[1]) if probs else (None, 0.0)
     if top == 'yue' and p >= 0.4:
-        return {'error': 'language', 'detail': f'Cantonese ({p:.0%}) — only Mandarin is supported'}
+        return {'error': 'language', 'detail': f'Cantonese ({p:.0%}); only Mandarin is supported'}
     # Another language is on top with real confidence and English / Mandarin are well behind it → not ours.
     # (Under 50 % it is often just music or noise being called "nn", so English / Mandarin still get the benefit.)
     if top not in ('en', 'zh') and p >= 0.5 and max(en, zh) < 0.5 * p:
@@ -419,7 +419,7 @@ def detect_language(audio, spans, hint=None):
         if hint != 'zh' and verdict.get('lang') == 'zh':
             verdict = choose_language(language_probs(whisper(ASR_ZH), speech), hint)
         return verdict
-    except Exception as err:  # noqa: BLE001 — don't guess: let it be tried again later
+    except Exception as err:  # noqa: BLE001 (don't guess: let it be tried again later)
         return {'error': 'failed', 'detail': f'language detection failed: {type(err).__name__}: {err}'}
 
 
@@ -499,7 +499,7 @@ def warm():
     for name, load in steps:
         try:
             load()
-        except Exception as err:  # noqa: BLE001 — the rest can still load; a job retries this one
+        except Exception as err:  # noqa: BLE001 (the rest can still load; a job retries this one)
             problems.append(f'{name}: {err}')
             log(f'{name} unavailable ({err})')
     return {'event': 'warm', 'ok': not problems, 'detail': '; '.join(problems), 'mt': translator(MT).name}
@@ -527,7 +527,7 @@ def serve():
             continue
         try:
             emit(generate(job))
-        except Exception as err:  # noqa: BLE001 — report and keep serving
+        except Exception as err:  # noqa: BLE001 (report and keep serving)
             emit({'id': job.get('id'), 'ok': False, 'error': 'failed', 'detail': f'{type(err).__name__}: {err}'})
 
 

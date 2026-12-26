@@ -3,9 +3,9 @@
 // dictionary (data/cedict/NN.json) and word recordings (audio/…) are kept as they're used, like any app file.
 // SHELL must list every file the app needs to start offline: every module reachable from js/main.js
 // by an import, every data/*.js and data/*.json (tools/tests/ui.test.mjs fails when one is missing).
-// Bump CACHE whenever this list changes, so phones drop the old copies — and with every release, together with
+// Bump CACHE whenever this list changes, so phones drop the old copies, and with every release, together with
 // APP_VERSION in js/main.js: a new sw.js is what tells open copies of the app to reload into the new version.
-const CACHE = 'shuashua-v11';
+const CACHE = 'shuashua-v12';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest', './icons/icon.svg',
   './js/main.js', './js/ui.js', './js/store.js', './js/tts.js', './js/feed.js', './js/content.js', './js/text.js', './js/pinyin.js',

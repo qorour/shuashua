@@ -3,7 +3,7 @@
 //
 // Ranking for a lesson card =
 //     interest (your picks × what you actually engage with)
-//   + comprehensibility (bell curve around ~90% known words — "i+1")
+//   + comprehensibility (bell curve around ~90% known words, "i+1")
 //   + review value (contains words due for spaced repetition)
 //   + novelty (fresh > re-run; re-runs allowed once words come due)
 //   + a little noise, and an ε chance to explore topics you haven't picked.
@@ -44,7 +44,7 @@ const VIDEO_MIX = { off: 0, low: 0.35, medium: 0.7, high: 1 };
  */
 export const LEARN_SLOT = { quiz: 4, listen: 3, speed: 2.5, measure: 1.2, speak: 1.2, tone: 1.2, picture: 1.5, clip: 1.5, fact: 1, slang: 0.8, grammar: 0.4, idiom: 0.2, hanzi: 0.4 };
 const GAPS = { high: [5, 8], medium: [3, 5], low: [1, 3] };
-const REEL_SHARE = 0.06; // a 配音 reel now and then, for variety — never one you've seen this week
+const REEL_SHARE = 0.06; // a 配音 reel now and then, for variety, never one you've seen this week
 const REEL_FRESH_DAYS = 7;
 export const FRESH_AFTER_DAYS = 3; // a video you were shown less than this long ago isn't "new" any more (a re-run: see feed.js)
 const RERUN_EVERY = 4; // with nothing new to show, a re-run of a favourite comes at most every 4 cards
@@ -221,7 +221,7 @@ export function scoreVideo(state, v, session, now = Date.now()) {
   const L = state.profile.level;
   const style = styleOf(state);
   // Level fit: measured from the video's own subtitle words when we have them. For English videos
-  // (Chinese translation underneath) it counts half — you also have the English audio.
+  // (Chinese translation underneath) it counts half: you also have the English audio.
   const cov = subCoverage(state, info);
   const target = CHALLENGE[state.settings.challenge] ?? 0.9;
   const bell = cov != null ? Math.exp(-((cov - target) ** 2) / (2 * 0.12 ** 2)) : null;
@@ -321,7 +321,7 @@ function topTopicLabel(state, topics) {
 function why(state, s, item) {
   if (s.explore) return `🧭 Exploring ${topTopicLabel(state, item.topics)}`;
   if (s.due >= 2) return `🔁 ${s.due} of your review words`;
-  if (s.unknown === 0) return '✅ All words you know — fluency practice';
+  if (s.unknown === 0) return '✅ All words you know: fluency practice';
   if (s.unknown <= 3) return `🌱 ${s.unknown} new word${s.unknown > 1 ? 's' : ''} for you`;
   return `💡 Because you like ${topTopicLabel(state, item.topics)}`;
 }
@@ -344,6 +344,11 @@ export function nextSeriesEpisode(state, session, now = Date.now()) {
  */
 export function nextCard(state, session, ctx = {}) {
   const now = ctx.now || Date.now();
+  // New visits continue the pacing count (state.pace, set by markShown), so short visits still reach learning cards.
+  if (!session.count && !session.paceCarried) {
+    session.paceCarried = true;
+    session.sinceLearn = Math.max(0, Number(state.pace?.since) || 0);
+  }
   // Only videos that can really be shown: the feed's pacing and the supply card count these.
   const videos = (ctx.videos || []).filter((v) => !session.keys.has(v.id) && videoAllowed(state, v, now));
   const spec = planCard(state, session, ctx, videos, now) || lessonCard(state, session, 'clip', ctx, now);
@@ -397,7 +402,7 @@ function planCard(state, session, ctx, videos, now) {
   if (paced) return pacedCard(state, session, ctx, videos, now);
   const ep = nextSeriesEpisode(state, session, now);
   if (ep && !session.keys.has(ep.id) && session.types.at(-1) !== 'clip') {
-    return { key: ep.id, type: 'clip', item: ep, why: ep.ep === 1 ? '🎬 New series for you' : `🎬 Episode ${ep.ep} — next in your series` };
+    return { key: ep.id, type: 'clip', item: ep, why: ep.ep === 1 ? '🎬 New series for you' : `🎬 Episode ${ep.ep}: next in your series` };
   }
   // Every session opens with something narrated (a voiceover reel, or a story in study mode):
   // it uses the tap that started the session to unlock audio.
@@ -456,13 +461,13 @@ function buildCard(type, state, session, ctx, videos, now, due) {
     const ep = nextSeriesEpisode(state, session, now);
     if (!ep || session.keys.has(ep.id)) return null;
     session.seriesShown = true;
-    return { key: ep.id, type: 'clip', item: ep, why: ep.ep === 1 ? '🎬 New series for you' : `🎬 Episode ${ep.ep} — next in your series` };
+    return { key: ep.id, type: 'clip', item: ep, why: ep.ep === 1 ? '🎬 New series for you' : `🎬 Episode ${ep.ep}: next in your series` };
   }
   return null;
 }
 
 /**
- * The video moment for a word's review ({ vid, start, end }): where you ⭐ starred it, else where you met it — unless
+ * The video moment for a word's review ({ vid, start, end }): where you ⭐ starred it, else where you met it, unless
  * that video can't play now. null when there is none.
  */
 export const reviewClip = (state, zh, now = Date.now()) => {
@@ -571,7 +576,7 @@ function lessonCard(state, session, type, ctx, now, only = null) {
   let pool = all.filter((i) => !session.keys.has(i.id) && (!only || only(i)));
   if (!pool.length && only) return null;
   if (!pool.length) {
-    // Long session: everything of this type was shown — allow re-runs of the least recent.
+    // Long session: everything of this type was shown, so allow re-runs of the least recent.
     const recent = new Set([...session.keys].slice(-40));
     pool = all.filter((i) => !recent.has(i.id));
   }
@@ -745,7 +750,7 @@ export function speedSpec(state, now = Date.now()) {
   };
 }
 
-/** 📏 一 ＿ 猫 — a noun at your level (with a photo when there is one), pick its measure word. */
+/** 📏 一 ＿ 猫: a noun at your level (with a photo when there is one), pick its measure word. */
 export function measureSpec(state, session, ctx = {}, now = Date.now()) {
   const L = state.profile.level;
   const pics = new Set(ctx.pictures || []);
@@ -765,7 +770,7 @@ export function measureSpec(state, session, ctx = {}, now = Date.now()) {
   return {
     key: `measure:${pick.zh}`, type: 'measure', noun: pick, answer, options: shuffle([answer, ...wrong]),
     topics: exampleFor(pick.zh)?.item.topics || ['language'],
-    why: S.whyWeak(state, 'grammar', '📏 Measure words — 一 ＿ ？'),
+    why: S.whyWeak(state, 'grammar', '📏 Measure words: 一 ＿ ？'),
   };
 }
 
@@ -798,7 +803,7 @@ export function checkinWords(state) {
 function checkinCard(state, now) {
   const words = checkinWords(state).slice(0, 8);
   if (words.length < 6) return null;
-  return { key: `checkin:${now}`, type: 'checkin', words: shuffle(words).slice(0, 6), why: '🧠 You\'ve seen these a few times — know them?' };
+  return { key: `checkin:${now}`, type: 'checkin', words: shuffle(words).slice(0, 6), why: '🧠 You\'ve seen these a few times. Know them?' };
 }
 
 function toneCard(state, now) {
@@ -809,7 +814,7 @@ function toneCard(state, now) {
   return { key: `tone:${w.zh}:${now}`, type: 'tone', word: w.zh, info: w, options: toneOptions(w.syl.map(toneNum)), why: S.whyWeak(state, 'tones', '🎵 Tone ear training') };
 }
 
-/** 看图 picture card: a photo word near your level — new words first, then ones due for review. */
+/** 看图 picture card: a photo word near your level, new words first, then ones due for review. */
 function pictureSpec(state, session, ctx, now) {
   const words = (ctx.pictures || []).filter((zh) => !session.keys.has(`pic:${zh}`));
   if (!words.length) return null;
@@ -833,7 +838,7 @@ function pictureSpec(state, session, ctx, now) {
   return {
     key: `pic:${pick.zh}`, type: 'picture', word: pick.zh,
     item: { id: `pic:${pick.zh}`, topics: pick.topics, words: [pick.zh], freq: new Map([[pick.zh, 1]]) },
-    why: pick.s === K.UNSEEN ? '🖼️ New word — picture first' : pick.s === K.LEARNING ? '🔁 Picture review' : '🖼️ Quick picture',
+    why: pick.s === K.UNSEEN ? '🖼️ New word: picture first' : pick.s === K.LEARNING ? '🔁 Picture review' : '🖼️ Quick picture',
   };
 }
 
@@ -882,6 +887,9 @@ export const historyId = (spec) => spec.item?.id || spec.video?.id || (spec.type
  * the same reel or video again as if it were new. How you reacted is learned when you move on.
  */
 export function markShown(state, spec, now = Date.now()) {
+  // Cards since the last learning card you actually saw (carried into your next visit by nextCard).
+  const pace = (state.pace ||= { since: 0 });
+  pace.since = isLearningCard(spec.type) ? 0 : (pace.since || 0) + 1;
   const id = historyId(spec);
   if (!id || spec.type === 'milestone') return;
   const h = (state.history[id] ||= { n: 0, last: 0, dwell: 0 });

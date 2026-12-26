@@ -9,6 +9,7 @@ import { shell, standardRail } from './base.js';
 import { bump } from '../store.js';
 import { recordSkill } from '../skills.js';
 import { lineCode } from '../voices.js';
+import { SLOW, NORMAL_RATE } from '../tts.js';
 
 /** The reusable practice panel. Returns { el, stop }. */
 export function speakPanel(app, line, item, { onResult } = {}) {
@@ -21,7 +22,7 @@ export function speakPanel(app, line, item, { onResult } = {}) {
 
   const listen = (rate) => app.tts.speak(line.zh, { code: lineCode(item, line), rate, voiceURI: st.settings.voiceURI });
   const listenBtn = h('button.btn', { onclick: (e) => { e.stopPropagation(); listen(st.settings.rate); } }, icon('sound'), ' Listen');
-  const slowBtn = h('button.btn.ghost', { onclick: (e) => { e.stopPropagation(); listen(0.6); } }, '🐢 Slow');
+  const slowBtn = h('button.btn.ghost', { onclick: (e) => { e.stopPropagation(); listen(NORMAL_RATE * SLOW); } }, '🐢 Slow');
   const micBtn = h('button.btn.primary.mic', { onclick: (e) => { e.stopPropagation(); go(); } }, icon('mic'), canRecognize() ? ' Say it' : ' Record');
   const mineBtn = h('button.btn.ghost', { hidden: true, onclick: (e) => { e.stopPropagation(); if (lastBlob) new Audio(URL.createObjectURL(lastBlob)).play(); } }, '▶ Me');
   const curveBtn = h('button.btn.ghost', { hidden: true, onclick: (e) => { e.stopPropagation(); showCurve(); } }, '📈 Tone curve');
@@ -44,7 +45,7 @@ export function speakPanel(app, line, item, { onResult } = {}) {
         show(best?.s || scoreAttempt(line.zh, ''), res.text);
       } catch (err) {
         rec?.stop();
-        const msg = { 'not-allowed': 'Microphone blocked — allow it in the browser (needs https).', 'service-not-allowed': 'Speech recognition is off on this device. Recording still works.', network: 'Speech recognition needs a connection. Recording still works.', 'audio-capture': 'No microphone found.', unsupported: 'Speech recognition isn\'t supported here.' }[err.message] || `Couldn't check that (${err.message}).`;
+        const msg = { 'not-allowed': 'Microphone blocked: allow it in the browser (needs https).', 'service-not-allowed': 'Speech recognition is off on this device. Recording still works.', network: 'Speech recognition needs a connection. Recording still works.', 'audio-capture': 'No microphone found.', unsupported: 'Speech recognition isn\'t supported here.' }[err.message] || `Couldn't check that (${err.message}).`;
         out.replaceChildren(h('span.muted', msg));
       }
     } else if (rec) {
@@ -65,7 +66,7 @@ export function speakPanel(app, line, item, { onResult } = {}) {
   }
 
   function show(s, heard) {
-    const verdict = s.score >= 90 ? '🎉 Perfect!' : s.score >= 70 ? '👏 Nice!' : s.score >= 40 ? '🙂 Close — try again?' : '🔁 Let\'s try that again';
+    const verdict = s.score >= 90 ? '🎉 Perfect!' : s.score >= 70 ? '👏 Nice!' : s.score >= 40 ? '🙂 Close! Try again?' : '🔁 Let\'s try that again';
     out.replaceChildren(
       h('div.sp-score', h('span.sp-num', `${s.score}`), h('span', verdict)),
       h('div.sp-marks', { lang: 'zh-CN' }, s.marks.map((m) => h('span', { class: m.ok ? 'ok' : 'miss' }, m.ch))),

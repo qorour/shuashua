@@ -186,7 +186,7 @@ test('publish: GitHub asking for a sign-in is reported at once, with the way out
 });
 
 // ---------- publish ----------
-test('publish: the dictionary and word recordings made on this PC go along — still never code', async () => {
+test('publish: the dictionary and word recordings made on this PC go along, still never code', async () => {
   const sb = sandbox();
   seed(sb);
   write(sb.dir, 'data/cedict/00.json', '{"一":[["yī","one"]]}');
@@ -212,7 +212,7 @@ test('publish: the dictionary and word recordings made on this PC go along — s
   assert.equal(git(sb.bare, 'log', '-1', '--format=%s'), 'subtitles: 1 video updated (+ 1 word recording)');
 });
 
-test('publish: sends only data/subs — not data/youtube.json, not your code — and commits as your noreply address', async () => {
+test('publish: sends only data/subs (not data/youtube.json, not your code) and commits as your noreply address', async () => {
   const sb = sandbox();
   seed(sb);
   write(sb.dir, 'data/subs/BBBBBBBBBBB.json', '{"id":"BBBBBBBBBBB"}\n');
@@ -455,7 +455,7 @@ test('the branches the site is built from are read from deploy.yml (inline or da
 
 // ---------- deploy ----------
 const NO_GH = { has: false, signedIn: false, scopes: null };
-/** Run deploy() with scripted answers: [[/question pattern/, 'answer'], …] — also checks the questions come in that order. */
+/** Run deploy() with scripted answers: [[/question pattern/, 'answer'], …]: also checks the questions come in that order. */
 async function runDeploy(sb, answers = [], extra = {}) {
   const said = [];
   const asked = [];
@@ -560,7 +560,7 @@ test('deploy: a clash with GitHub\'s copy lists the files, abandons the merge cl
   assert.equal(onGithub(sb, 'index.html'), '<h1>ShuaShua</h1>\n<p>their words</p>', 'GitHub was not touched');
 });
 
-test('deploy: refuses to commit onto a stopped rebase, or on a branch the site isn\'t built from — and changes nothing', async () => {
+test('deploy: refuses to commit onto a stopped rebase, or on a branch the site isn\'t built from, and changes nothing', async () => {
   // a stopped rebase
   const a = sandbox();
   seed(a);
@@ -669,7 +669,7 @@ function withFakeGh(fn) {
   };
 }
 
-test('deploy with the GitHub CLI: sign in, create the repo, switch Pages on and start the build — no manual click', { skip: process.platform === 'win32' }, withFakeGh(async ({ calls }) => {
+test('deploy with the GitHub CLI: sign in, create the repo, switch Pages on and start the build (no manual click)', { skip: process.platform === 'win32' }, withFakeGh(async ({ calls }) => {
   const sb = sandbox();
   fs.rmSync(sb.bare, { recursive: true, force: true }); // gh makes the repo itself
   const name = `viagh${counter}`;
@@ -694,7 +694,7 @@ test('deploy: GitHub CLI installed but its token lacks the workflow permission �
   git(sb.dir, 'init', '-q');
   git(sb.dir, 'remote', 'add', 'origin', sb.remote);
   const r = await runDeploy(sb, [[/sign in with the GitHub CLI/i, 'y']], { gh: undefined });
-  assert.equal(r.kind, 'auth', 'the fake server still refuses everybody, so the push fails — but the sign-in steps ran');
+  assert.equal(r.kind, 'auth', 'the fake server still refuses everybody, so the push fails, but the sign-in steps ran');
   const c = calls().map((a) => a.join(' '));
   assert.ok(c.some((x) => /^auth refresh .*--scopes workflow/.test(x)), c.join('\n'));
   assert.ok(c.includes('auth setup-git'), c.join('\n'));

@@ -42,21 +42,21 @@ export function renderOnboarding(app, root, done) {
   function welcome() {
     return h('div.ob-step',
       h('div.ob-logo', { lang: 'zh-CN' }, '刷刷'),
-      h('h1', 'Scroll your way to Chinese'),
-      h('p.lead', 'A feed of real videos — Shorts in Mandarin, and English ones with Chinese subtitles — with a quick game every few swipes, tuned to your level and what you\'re into.'),
+      h('h1', 'Scroll your way to Mandarin fluency'),
+      h('p.lead', 'A feed of real videos (Shorts in Mandarin, and English ones with Chinese subtitles) with a quick game every few swipes, tuned to your level and what you\'re into.'),
       h('ul.ob-list',
-        h('li', '🈶 Chinese subtitles on every video, with pinyin — tap any word'),
+        h('li', '🈶 Chinese subtitles on every video, with pinyin: tap any word'),
         h('li', '🧠 Tracks which words you know and quietly reviews the rest'),
         h('li', '🎯 Learns what you like as you scroll'),
         h('li', '🗣️ Speaking practice with instant feedback'),
-        h('li', '🔒 No account, no paywall — everything stays on this device')),
+        h('li', '🔒 No account, no paywall: everything stays on this device')),
       h('button.btn.primary.big', { onclick: () => go(1) }, 'Get started'));
   }
 
   function levelStep() {
     return h('div.ob-step',
       h('h2', 'Where\'s your Chinese at?'),
-      h('p.muted', 'Rough is fine — the feed adjusts as you go.'),
+      h('p.muted', 'Rough is fine. The feed adjusts as you go.'),
       h('div.ob-levels', { role: 'radiogroup', 'aria-label': 'Your level' }, LEVELS.map((L) => h('button.ob-level', { role: 'radio', 'aria-checked': String(level === L.v), class: level === L.v ? 'on' : '', onclick: (e) => {
         level = L.v;
         shell.querySelectorAll('.ob-level').forEach((b) => { b.classList.remove('on'); b.setAttribute('aria-checked', 'false'); });
@@ -97,7 +97,7 @@ export function renderOnboarding(app, root, done) {
   function interestStep() {
     return h('div.ob-step',
       h('h2', 'What are you into?'),
-      h('p.muted', 'Pick at least 3. You\'ll still see a bit of everything — that\'s how you discover new stuff.'),
+      h('p.muted', 'Pick at least 3. You\'ll still see a bit of everything; that\'s how you discover new stuff.'),
       h('div.ob-topics', Object.entries(TOPICS).map(([key, t]) => h('button.topic-chip', { class: picked.has(key) ? 'on' : '', 'aria-pressed': String(picked.has(key)), onclick: (e) => {
         if (picked.has(key)) picked.delete(key); else picked.add(key);
         e.currentTarget.classList.toggle('on', picked.has(key));
@@ -133,7 +133,7 @@ export function renderOnboarding(app, root, done) {
     };
     return h('div.ob-step',
       h('h2', 'How should subtitles look?'),
-      h('div.ob-setting', h('b', 'Pinyin'), seg('pinyin', [['all', 'Always'], ['smart', 'Only new words'], ['off', 'Off']], 'Pinyin'), h('p.muted.small', '"Only new words" hides pinyin over words you already know — it fades away as you learn.')),
+      h('div.ob-setting', h('b', 'Pinyin'), seg('pinyin', [['all', 'Always'], ['smart', 'Only new words'], ['off', 'Off']], 'Pinyin'), h('p.muted.small', '"Only new words" hides pinyin over words you already know: it fades away as you learn.')),
       h('div.ob-setting', h('b', 'English'), seg('english', [['show', 'Show'], ['delay', 'After each line'], ['blur', 'Tap to reveal'], ['off', 'Off']], 'English translation')),
       h('div.ob-setting', h('b', 'Sound'), h('button.btn', { onclick: test }, icon('sound'), ' Test the voice'), voiceNote),
       h('div.ob-nav', h('button.btn.ghost', { onclick: () => go(3) }, 'Back'), h('button.btn.primary.big', { onclick: finish }, 'Start scrolling →')));

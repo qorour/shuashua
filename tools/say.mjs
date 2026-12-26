@@ -3,7 +3,7 @@
 // keeps the file: audio/x/<id>.mp3, listed in data/audio-more.json (same format as data/audio.json). They go to
 // GitHub with your subtitles (tools/publish.mjs), so the site on your phone has them too.
 // edge-tts is an online service: with no connection the app falls back to a natural device voice, or says there's
-// no recording yet — never a robotic one.
+// no recording yet: never a robotic one.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';

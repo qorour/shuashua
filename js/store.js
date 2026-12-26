@@ -1,4 +1,4 @@
-// Persistence. Everything lives in this browser (localStorage) — nothing is sent anywhere.
+// Persistence. Everything lives in this browser (localStorage): nothing is sent anywhere.
 // Use Settings → Export / Import to move progress between your PC and phone.
 const KEY = 'shuashua:v1';
 const BACKUP_KEY = 'shuashua:backup';
@@ -45,10 +45,11 @@ export function defaultState(now = Date.now()) {
     daily: {},
     broken: {}, // video id → { t, code }: it failed to play (code = YouTube's error number, or 'load')
     met: {}, // word → [{ vid, start, end, t }]: the video moments where you met it (newest first, a few per word)
-    starred: {}, // ⭐ word → { t, last, py, g, m: [where you starred it] }: words you marked as important — see js/stars.js
+    starred: {}, // ⭐ word → { t, last, py, g, m: [where you starred it] }: words you marked as important, see js/stars.js
     speaking: [],
     flags: {},
-    skills: {}, // per-skill accuracy (listening, vocab, tones, grammar, speaking) — see js/skills.js
+    skills: {}, // per-skill accuracy (listening, vocab, tones, grammar, speaking), see js/skills.js
+    pace: { since: 0 }, // cards seen since the last learning card: a new visit carries on from here (recommender.js)
   };
 }
 
@@ -79,7 +80,7 @@ const NOT_THE_VIDEOS_FAULT = [153];
 
 /** Bring saved progress from older versions up to date (on load, import and undo). */
 export function migrate(state, now = Date.now()) {
-  // v2: the feed got more visual — move the old "some videos" default up to "lots".
+  // v2: the feed got more visual, so move the old "some videos" default up to "lots".
   if ((state.version || 1) < 2) {
     if (state.settings.videoMix === 'medium') state.settings.videoMix = 'high';
     state.version = 2;

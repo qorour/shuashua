@@ -94,7 +94,7 @@ test('feed: reviews replay where you starred a word; starring words in a video c
   assert.ok(e2 > e1, `${e2} > ${e1}`);
 });
 
-test('feed: "⭐ a word you starred" — the line it was starred in, four words to pick from, not twice a day', () => {
+test('feed: "⭐ a word you starred": the line it was starred in, four words to pick from, not twice a day', () => {
   const st = defaultState();
   const now = 100 * 864e5;
   assert.equal(R.starredReady(st, now), false);

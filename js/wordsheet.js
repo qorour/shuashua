@@ -2,10 +2,10 @@
 // feed, and one-tap links to Pleco / MDBG / YouGlish for more.
 // Meaning: the built-in list (data/dict.js), else the full dictionary (CC-CEDICT, js/cedict.js, loaded on
 // demand), else the word cut into pieces that have one (subtitles join words freely: 我们的, 看一下).
-// Sound: a recording, one the PC makes there and then (npm run dev), or a natural device voice — and when
+// Sound: a recording, one the PC makes there and then (npm run dev), or a natural device voice, and when
 // there's none of those, it says so and offers the moment in the video (never a robotic voice).
 // ⭐ Star: mark a word as important to you (js/stars.js). It keeps where you starred it, stands out in subtitles and
-// comes first — and more often — in reviews.
+// comes first (and more often) in reviews.
 import { h, icon, sheet, fmtDays, toast } from './ui.js';
 import { wordInfo, lookupWord, exampleFor, items, searchWords } from './content.js';
 import { cedict, cedictAvailable, pickSense, breakDown, firstSense } from './cedict.js';
@@ -66,7 +66,7 @@ async function anyMeaning(piece) {
 /**
  * tokOrZh: a word token from a line, or a bare word string.
  * ctx: { itemId, onLookup, noLookup, hear(zh) → a function that plays the moment in the video where it's said, or null,
- *        moment: where you are with this word right now ({ vid, start, end, line, en, title } or { item, line, en }) —
+ *        moment: where you are with this word right now ({ vid, start, end, line, en, title } or { item, line, en }):
  *        what a ⭐ star keeps }
  */
 export function openWord(app, tokOrZh, ctx = {}) {
@@ -141,7 +141,7 @@ export function openWord(app, tokOrZh, ctx = {}) {
     const starBtn = !info.name && h('button.icon-btn.ws-star', {
       class: `${starred ? 'on' : ''} ${starred && popped ? 'pop' : ''}`.trim(),
       'aria-pressed': String(starred),
-      'aria-label': starred ? 'Starred — tap to unstar' : 'Star this word (important to me)',
+      'aria-label': starred ? 'Starred. Tap to unstar' : 'Star this word (important to me)',
       title: starred ? 'Starred: it stands out and comes first in reviews. Tap to unstar.' : 'Star it: mark it as important to you',
       onclick: toggleStar,
     }, starred ? '★' : '☆');
@@ -154,7 +154,7 @@ export function openWord(app, tokOrZh, ctx = {}) {
         starBtn,
         hear && h('button.btn.small.ws-hear', { onclick: () => hear(), title: 'Play the line in the video where it\'s said' }, '🎬 Hear it in the video')));
     const noAudio = audio === 'none' && h('div.ws-noaudio', { role: 'status' },
-      h('span', '🔇 No recording of this word yet', hear ? ' — hear it said in the video above.' : '.'),
+      h('span', '🔇 No recording of this word yet', hear ? '. Hear it said in the video above.' : '.'),
       h('a.link-btn', { href: `https://youglish.com/pronounce/${encodeURIComponent(zh)}/chinese`, target: '_blank', rel: 'noopener', title: 'Hear it in real YouTube videos' }, 'Hear it on YouGlish ', icon('ext')));
     let gloss;
     if (info.name) gloss = h('p.ws-gloss', `Name: ${info.gloss || zh}`);
@@ -237,7 +237,7 @@ export function openWord(app, tokOrZh, ctx = {}) {
     });
     return h('div.ws-starbox',
       h('div.ws-label', e.m.length ? `⭐ Where you starred it${e.m.length > 1 ? ` (${e.m.length})` : ''}` : '⭐ Starred'),
-      h('p.ws-star-note', 'It has a gold star wherever it shows up, and comes first — and more often — in your reviews.'),
+      h('p.ws-star-note', 'It has a gold star wherever it shows up, and comes first (and more often) in your reviews.'),
       ...rows,
       canAdd && h('button.btn.small.ws-addmoment', { onclick: () => { starWord(app, zh, { moment }); toast('⭐ Saved this moment too'); render(); } }, '＋ Keep this moment too'));
   }

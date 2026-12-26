@@ -211,7 +211,7 @@ const { defaultState } = await import('../../js/store.js');
 const { parseLine } = await import('../../js/text.js');
 const { lookupWord } = await import('../../js/content.js');
 const Y = await import('../../js/youtube.js');
-const { videoCard } = await import('../../js/cards/video.js');
+const { videoCard, slowRate } = await import('../../js/cards/video.js');
 const { quizCard, reviewCard } = await import('../../js/cards/interactive.js');
 const { starredCard } = await import('../../js/cards/starred.js');
 const Stars = await import('../../js/stars.js');
@@ -882,6 +882,28 @@ test('review card: a starred word says so, shows where it was starred, and the s
     assert.equal(q(sc, '.moment-btn'), null);
     assert.ok(!q(sc, '.feedback').textContent.includes('undefined'), q(sc, '.feedback').textContent);
     assert.ok(sc.el.querySelectorAll('.opt')[0].classList.contains('right'));
+  });
+});
+
+test('video card: 🐢 asks YouTube for a speed it really plays: 0.6×, else the nearest slower one', async () => {
+  assert.equal(slowRate(undefined), 0.6, 'nothing listed (yet): ask for 0.6');
+  assert.equal(slowRate([0.25, 0.5, 0.6, 0.75, 1, 1.25]), 0.6, 'offered: used as is');
+  assert.equal(slowRate([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]), 0.5, 'the usual list: 0.5 (0.6 would be rounded up to 0.75)');
+  assert.equal(slowRate([0.75, 1, 1.5]), 0.75, 'nothing slower than 0.6 on offer: the slowest below 1×');
+  assert.equal(slowRate([1]), 0.6);
+  await withCards(async ({ app }) => {
+    const card = videoCard(app, { type: 'video', video: libVideo() });
+    await show(card, app);
+    const p = FakePlayer.last;
+    const rates = [];
+    p.getAvailablePlaybackRates = () => [0.25, 0.5, 0.75, 1, 1.5, 2];
+    p.setPlaybackRate = (r) => rates.push(r);
+    p.ready();
+    card.onKey({ key: 's' });
+    assert.deepEqual(rates, [0.5]);
+    assert.match(fakeDocument.body.querySelector('.toast')?.textContent || '', /Slower \(0\.5×\)/, 'the message says the speed it really plays');
+    card.onKey({ key: 's' });
+    assert.deepEqual(rates, [0.5, 1]);
   });
 });
 

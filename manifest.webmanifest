@@ -1,7 +1,7 @@
 {
-  "name": "刷刷 ShuaShua — Mandarin feed",
+  "name": "刷刷 ShuaShua: Mandarin feed",
   "short_name": "刷刷",
-  "description": "Doomscroll your way to Mandarin: stories, clips and quick games with hanzi + pinyin subtitles.",
+  "description": "Scroll your way to Mandarin fluency: stories, clips and quick games with hanzi + pinyin subtitles.",
   "start_url": "./#/",
   "scope": "./",
   "display": "standalone",

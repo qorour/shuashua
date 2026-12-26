@@ -1,6 +1,6 @@
 # 刷刷 ShuaShua
 
-A personal, no-paywall "doomscroll" app for learning Mandarin, pitched at HSK 2–3.
+Scroll your way to Mandarin fluency: a personal, no-paywall feed for learning Mandarin, pitched at HSK 2–3.
 *刷* (shuā) is what Chinese speakers call scrolling a feed (刷视频, 刷手机), so the name means roughly "scroll scroll".
 
 You swipe through short cards, like Reels or Shorts. By default the feed is TikTok-style: real videos back to back, full screen, with one quick learning card every five to eight swipes (Settings → *Feed style* switches to *Mix* or *Study*). Swipe anywhere, tap to pause, double-tap to like, tap the thin bar at the bottom of a video to seek.
@@ -27,7 +27,7 @@ Needs Node 18 or newer and Python 3.
 ```bash
 cd shuashua
 npm run setup          # first time only: voices, subtitle tools and models (about 5 GB; safe to re-run)
-npm run dev            # → http://localhost:8080 — leave it running
+npm run dev            # → http://localhost:8080 (leave it running)
 ```
 
 `npm run dev` serves the app **and** makes subtitles in the background (about a minute per Short on a laptop CPU). Your feed fills up as they're made; to fill it faster up front, run `npm run subs -- --limit 100` once (e.g. overnight). Open the page over **http(s)**, not by double-clicking `index.html`, because YouTube refuses to play inside `file://` pages. The first start loads the speech and translation models, which takes a little while (on a fresh setup they are downloaded once). While `npm run dev` is making subtitles, `npm run subs` refuses to start (one maker at a time); a second `npm run dev` on the same folder only looks and never writes.
@@ -48,7 +48,7 @@ Commits from this folder use your GitHub "noreply" address, so your email isn't 
 
 `npm run dev` only listens on this PC (127.0.0.1). For a quick test on the same Wi-Fi start it with `LAN=1 npm run dev`, which also prints a `http://192.168.x.x:8080` address (phones block the microphone and offline mode on plain `http`).
 
-Made for phones: swipe anywhere (even on a video), controls are at least 44 px, every word in a subtitle has a finger-sized tap area, and small phones (down to 320 px wide) and short screens get a tighter layout instead of cut-off cards. Turn the phone sideways and the tabs move to a slim column on the left so videos get the full height. Screen readers hear each card's name ("Video: … — channel"), which buttons are on (Like, Save, Mute), and each setup step; *Settings → Text size* enlarges the Chinese, and the phone's "increase contrast" and "reduce motion" settings are respected.
+Made for phones: swipe anywhere (even on a video), controls are at least 44 px, every word in a subtitle has a finger-sized tap area, and small phones (down to 320 px wide) and short screens get a tighter layout instead of cut-off cards. Turn the phone sideways and the tabs move to a slim column on the left so videos get the full height. Screen readers hear each card's name ("Video: …, channel"), which buttons are on (Like, Save, Mute), and each setup step; *Settings → Text size* enlarges the Chinese, and the phone's "increase contrast" and "reduce motion" settings are respected.
 
 ### Sound
 
@@ -98,7 +98,7 @@ The feed logic is in `js/recommender.js`. Each card shows a small *why* chip exp
 
 This logic is in `js/skills.js`. Every drill answer counts towards one skill: 📚 vocabulary, 🎧 listening, 🎵 tones, 🧩 grammar & word order, or 🗣️ speaking. The app keeps a moving accuracy per skill and uses it in two ways:
 
-- **More practice where you're weakest.** A drill's weight is multiplied by up to 2.2× when its skill is below the ~82% target. Quizzes also lean towards the weak skill: more listen-and-pick when listening lags, more cloze and word order when grammar does. The card's chip says so ("🎯 Extra listening practice — you're at 64%").
+- **More practice where you're weakest.** A drill's weight is multiplied by up to 2.2× when its skill is below the ~82% target. Quizzes also lean towards the weak skill: more listen-and-pick when listening lags, more cloze and word order when grammar does. The card's chip says so ("🎯 Extra listening practice: you're at 64%").
 - **Difficulty that keeps you at about 80–85% correct.** Listening drills pick longer sentences and play them faster as you improve, or shorter and slower if you're struggling. Speed rounds give 4–7 s per word and show pinyin when needed. Sentences are chosen so about 90% of their words are ones you probably know. Your HSK estimate also moves with your answers.
 
 **Me → Your skills** shows the bars and what the feed is focusing on.
@@ -127,7 +127,7 @@ Star the words that matter to you. Tap ☆ in a word's pop-up, or **press and ho
 
 ## Subtitles: made by ShuaShua, on your PC
 
-Every video in the feed has ShuaShua's own subtitles: timed lines of tap-able hanzi with pinyin over every word, and the English line under them, synced to the video. On an English video the English line is what they're saying, so you can match it to the Chinese. Tap **EN** on any video to hide or show the English line. **Settings → Pinyin on videos** (All / Smart / Off) and **English on videos** (Show / Tap / Off) change the defaults. Tap a word for its meaning and to add it to your reviews (the video pauses), tap the line around it to hear it again, ←/→ jump a line, 🐢 (or `S`) plays at 0.75×. YouTube's own captions aren't used: they're rate-limited and not interactive.
+Every video in the feed has ShuaShua's own subtitles: timed lines of tap-able hanzi with pinyin over every word, and the English line under them, synced to the video. On an English video the English line is what they're saying, so you can match it to the Chinese. Tap **EN** on any video to hide or show the English line. **Settings → Pinyin on videos** (All / Smart / Off) and **English on videos** (Show / Tap / Off) change the defaults. Tap a word for its meaning and to add it to your reviews (the video pauses), tap the line around it to hear it again, ←/→ jump a line, 🐢 (or `S`) slows it to 0.6× (or the nearest speed YouTube offers below that). YouTube's own captions aren't used: they're rate-limited and not interactive.
 
 **Word meanings.** The built-in word list covers HSK 1–3 (about 750 words). Every other word is looked up in **CC-CEDICT**, the open Chinese–English dictionary (about 120,000 words; © MDBG and contributors, [CC BY-SA 4.0](https://cc-cedict.org/wiki/)). It's split into 64 small files in `data/cedict/`, and the app loads one only when you tap a word in it. `npm run dev` downloads and builds it the first time (about 4 MB, once; `npm run dict` does it by hand), and it goes to GitHub with your subtitles. A word the subtitle maker joined up (我们的, 看一下, 忙得不可开交) shows **Made of** with each piece's meaning; tap a piece to open it. The other way round, foreign names the word splitter cuts into single characters (沃 尔 玛, 阿 富 汗) are joined back with the dictionary: 沃尔玛 shows as the name *Walmart* and isn't added to your vocabulary. Words you already know stay separate even when the dictionary lists them as a phrase (我 爱 你). Subtitles made before the dictionary was there are fixed when `npm run dev` starts, and the fixed files go to your phone with the next send.
 

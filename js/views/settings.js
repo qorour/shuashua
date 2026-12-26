@@ -35,11 +35,11 @@ export function renderSettings(app, root) {
   const voiceSel = h('select', { 'aria-label': 'Voice', onchange: (e) => { s.voiceURI = e.target.value || null; changed(); } });
   const voiceInfo = h('small.muted');
   app.tts.ready.then((vs) => {
-    voiceSel.replaceChildren(h('option', { value: '' }, 'Best available'), ...vs.map((v) => h('option', { value: v.voiceURI, selected: v.voiceURI === s.voiceURI }, `${v.name} (${v.lang})${isRobotic(v) ? ' — robotic' : ''}`)));
+    voiceSel.replaceChildren(h('option', { value: '' }, 'Best available'), ...vs.map((v) => h('option', { value: v.voiceURI, selected: v.voiceURI === s.voiceURI }, `${v.name} (${v.lang})${isRobotic(v) ? ' (robotic)' : ''}`)));
     const device = vs.length ? `${vs.length} device voice${vs.length > 1 ? 's' : ''}${app.tts.roboticOnly ? ' (robotic: never used for words, and for other text only if you pick it here)' : ''}` : 'no device voice';
     voiceInfo.textContent = app.tts.hasRecorded
       ? `Lessons use recorded neural voices (Xiaoxiao, Yunxi…). A word with no recording gets one from your PC the first time you tap it (while npm run dev runs); otherwise: ${device}.`
-      : vs.length ? device : 'No Mandarin voice found — see "No Chinese voice?" below.';
+      : vs.length ? device : 'No Mandarin voice found. See "No Chinese voice?" below.';
   });
   const rate = h('input', { type: 'range', min: '0.5', max: '1.2', step: '0.05', value: String(s.rate), 'aria-label': 'Speech speed', oninput: (e) => { s.rate = Number(e.target.value); rateOut.textContent = `${Math.round((s.rate / 0.9) * 100)}%`; }, onchange: () => changed() });
   const rateOut = h('output', `${Math.round((s.rate / 0.9) * 100)}%`);
@@ -49,8 +49,8 @@ export function renderSettings(app, root) {
   const saveAudioBtn = h('button.btn', { onclick: async (e) => {
     const b = e.currentTarget;
     const files = app.tts.allFiles();
-    if (!files.length) { toast('Recordings list not loaded yet — try again in a moment'); return; }
-    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) { toast('Offline storage needs https (or localhost) — reload once and try again'); return; }
+    if (!files.length) { toast('Recordings list not loaded yet. Try again in a moment'); return; }
+    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) { toast('Offline storage needs https (or localhost). Reload once and try again'); return; }
     b.disabled = true;
     let done = 0, failed = 0, i = 0;
     const worker = async () => {
@@ -63,7 +63,7 @@ export function renderSettings(app, root) {
     };
     await Promise.all(Array.from({ length: 6 }, worker));
     b.disabled = false;
-    b.textContent = failed ? `⚠ ${failed} failed — tap to retry` : '✅ Saved';
+    b.textContent = failed ? `⚠ ${failed} failed. Tap to retry` : '✅ Saved';
     if (!failed) toast(`All ${files.length} recordings saved for offline`);
   } }, '⬇️ Save');
 
@@ -99,7 +99,7 @@ export function renderSettings(app, root) {
       const have = ready < made ? `${made} videos have subtitles so far (${ready} can show with your settings)` : `${made} videos have subtitles so far`;
       btn.textContent = x?.enabled ? '⬇️ Get subtitles for more videos' : '🔄 Check for new videos';
       if (x?.enabled) {
-        const now = x.current ? `Now: “${x.current.title.slice(0, 40)}” — ${x.current.stepText}.` : x.paused ? `Paused ${x.pausedMins} min (YouTube asked us to slow down).` : x.limitReached ? 'Today\'s limit is reached: more tomorrow.' : x.queued ? 'Next one starting…' : 'Idle.';
+        const now = x.current ? `Now: “${x.current.title.slice(0, 40)}”, ${x.current.stepText}.` : x.paused ? `Paused ${x.pausedMins} min (YouTube asked us to slow down).` : x.limitReached ? 'Today\'s limit is reached: more tomorrow.' : x.queued ? 'Next one starting…' : 'Idle.';
         line.textContent = `${have} (${library} in the library; made on this PC${x.avgSecs ? `, about ${x.avgSecs} s each` : ''}). ${now}${x.queued ? ` ${x.queued} in line.` : ''}`;
         if (x.lastError) line.append(h('br'), h('span.muted', `Last problem: ${x.lastError.replace(/^ERROR:\s*/, '').slice(0, 140)} (details in ${x.log}).`));
       } else line.textContent = x ? `${made} videos have subtitles. Making more is off on this server: ${x.reason || 'start it with npm run dev'}.`
@@ -117,7 +117,7 @@ export function renderSettings(app, root) {
       if (!d) return; // not served by npm run dev (e.g. you're on the phone already)
       box.hidden = false;
       if (!d.remote || !d.site) {
-        box.append(h('p.small', 'Put ShuaShua online (free, GitHub Pages) to use it on your phone anywhere — no shared Wi-Fi needed. In a terminal, in the shuashua folder:'),
+        box.append(h('p.small', 'Put ShuaShua online (free, GitHub Pages) to use it on your phone anywhere, no shared Wi-Fi needed. In a terminal, in the shuashua folder:'),
           h('pre.cmd', 'npm run deploy'), h('p.muted.small', 'It walks you through it (about 2 minutes). After that, new subtitles are sent to the site by themselves.'));
         return;
       }
@@ -129,7 +129,7 @@ export function renderSettings(app, root) {
       box.append(
         h('p.small', 'Open this on your phone (works anywhere, installable):'),
         h('div.phone-site', qr, h('div', h('a.site-link', { href: d.site, target: '_blank', rel: 'noopener' }, d.site),
-          h('p.muted.small', 'iPhone: Share → Add to Home Screen. Android: menu → Install app. Progress is per device — Export / Import below moves it.'))),
+          h('p.muted.small', 'iPhone: Share → Add to Home Screen. Android: menu → Install app. Progress is per device. Export / Import below moves it.'))),
         row('Send new subtitles to my phone automatically', 'Every few new videos, this PC sends them to your GitHub repo; the site updates a minute later', auto),
         h('div.row.wrap', send), status);
       drawQR(qr, d.site);
@@ -152,7 +152,7 @@ export function renderSettings(app, root) {
     h('section.panel', h('h2', 'Learning'),
       row('Daily goal', 'Minutes per day', seg(st.profile, 'dailyGoalMin', [[5, '5'], [10, '10'], [15, '15'], [20, '20'], [30, '30']])),
       row('Challenge', 'How many new words per clip', seg(s, 'challenge', [['chill', 'Chill'], ['balanced', 'Balanced'], ['stretch', 'Stretch']], true)),
-      row('Estimated level', `HSK ${st.profile.level.toFixed(1)} — adjusts automatically`, h('div.row',
+      row('Estimated level', `HSK ${st.profile.level.toFixed(1)}, adjusts automatically`, h('div.row',
         h('button.btn.small', { onclick: () => { st.profile.level = Math.max(1, st.profile.level - 0.5); changed(true); render(); } }, '− easier'),
         h('button.btn.small', { onclick: () => { st.profile.level = Math.min(4.5, st.profile.level + 0.5); changed(true); render(); } }, '+ harder'))),
       row('Speaking cards', 'Shadowing practice in the feed', toggle(s, 'speaking', true)),
@@ -161,7 +161,7 @@ export function renderSettings(app, root) {
       row('Pinyin', 'Smart = only over words you don\'t know yet', seg(s, 'pinyin', [['all', 'All'], ['smart', 'Smart'], ['off', 'Off']], 'redraw')),
       row('English', '', seg(s, 'english', [['show', 'Show'], ['delay', 'After line'], ['blur', 'Tap'], ['off', 'Off']], 'redraw')),
       row('Pinyin on videos', 'Over the subtitles of every video, English ones included', seg(s, 'vidPinyin', [['all', 'All'], ['smart', 'Smart'], ['off', 'Off']], 'redraw')),
-      row('English on videos', 'The line under the subtitles — on an English video, what they\'re saying. The EN button on a video switches it too', seg(s, 'vidEnglish', [['show', 'Show'], ['blur', 'Tap'], ['off', 'Off']], 'redraw')),
+      row('English on videos', 'The line under the subtitles: on an English video, what they\'re saying. The EN button on a video switches it too', seg(s, 'vidEnglish', [['show', 'Show'], ['blur', 'Tap'], ['off', 'Off']], 'redraw')),
       row('Tone colors', '1 red · 2 green · 3 blue · 4 purple', toggle(s, 'toneColors', 'redraw')),
       row('Text size', '', font),
       row('Theme', '', seg(s, 'theme', [['auto', 'Auto'], ['dark', 'Dark'], ['light', 'Light']]))),
@@ -197,7 +197,7 @@ export function renderSettings(app, root) {
     h('section.panel.help', h('h2', 'Help'),
       h('details', h('summary', 'No Chinese voice?'),
         h('ul',
-          h('li', h('b', 'Windows: '), 'Settings → Time & language → Language → Add a language → Chinese (Simplified, China) → tick "Text-to-speech". Microsoft Edge also has free natural "Xiaoxiao" voices built in — try opening ShuaShua in Edge.'),
+          h('li', h('b', 'Windows: '), 'Settings → Time & language → Language → Add a language → Chinese (Simplified, China) → tick "Text-to-speech". Microsoft Edge also has free natural "Xiaoxiao" voices built in. Try opening ShuaShua in Edge.'),
           h('li', h('b', 'Mac: '), 'System Settings → Accessibility → Spoken Content → System voice → Manage voices → Chinese (China) → Tingting.'),
           h('li', h('b', 'iPhone/iPad: '), 'Settings → Accessibility → Spoken Content → Voices → Chinese (China mainland).'),
           h('li', h('b', 'Android: '), 'Settings → System → Languages → Text-to-speech → Google → install Chinese (Mandarin) voice data.'),

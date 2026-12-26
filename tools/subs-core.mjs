@@ -1,4 +1,4 @@
-// Making subtitles, shared by the dev server (automatic, in the background — tools/subs-service.mjs)
+// Making subtitles, shared by the dev server (automatic, in the background: tools/subs-service.mjs)
 // and `npm run subs` (bulk). ShuaShua generates them itself, on this computer:
 //   1. yt-dlp downloads just the video's audio (no YouTube captions involved),
 //   2. tools/subgen.py turns speech into timed lines (Whisper) and translates them (a local LLM),
@@ -29,7 +29,7 @@ export const CACHE_DIR = path.join(ROOT, '.cache');
 export const MAX_WHOLE_SECONDS = 150; //     up to this long, a video is subtitled whole
 export const MAX_LIBRARY_SECONDS = 3600; //  longer than this isn't worth keeping in the library; in between, one "best bit" window is subtitled
 
-/** The learner's level for translations: HSK 1–6 in half steps (anything else — 0, 100, "abc" — becomes def). */
+/** The learner's level for translations: HSK 1–6 in half steps (anything else, like 0, 100 or "abc", becomes def). */
 export const clampLevel = (n, def = 3) => { const x = Number(n); return Number.isFinite(x) && x > 0 ? Math.min(6, Math.max(1, Math.round(x * 2) / 2)) : def; };
 
 const RETRY_NONE_DAYS = 60;
@@ -130,7 +130,7 @@ export class Generator {
     this.proc = p;
     this.warming = this.warmUp ? new Promise((resolve) => { this._warmResolve = resolve; }) : Promise.resolve();
     if (this.warmUp) {
-      this._warmTimer = setTimeout(() => { this.note = 'models are still loading — carrying on anyway'; this.finishWarm(); }, this.warmTimeoutMs);
+      this._warmTimer = setTimeout(() => { this.note = 'models are still loading; carrying on anyway'; this.finishWarm(); }, this.warmTimeoutMs);
       p.stdin.write(`${JSON.stringify({ cmd: 'warm' })}\n`);
     }
     // Read as text with a proper UTF-8 decoder: a chunk boundary can fall inside a 3-byte hanzi, and adding raw
@@ -416,7 +416,7 @@ export class SubsStore {
     return n;
   }
 
-  /** Delete one video's subtitles (only for a video that proved unusable — never because it left the library). */
+  /** Delete one video's subtitles (only for a video that proved unusable: never because it left the library). */
   async remove(id) {
     delete this.index.videos[id];
     this.removed.videos.add(id);
@@ -516,10 +516,10 @@ function settledByChannel(lib, store) {
 }
 
 /**
- * Which videos to subtitle next, best first: the ones you asked for (ids — the app sends the videos
+ * Which videos to subtitle next, best first: the ones you asked for (ids: the app sends the videos
  * it would most like to show you), else a spread of everything. Old subtitles to redo come first,
  * then each channel gets turns in proportion to its kind (Mandarin and English channels most), fewest
- * finished first — and channels where most tries came back empty (music, no speech) go to the back.
+ * finished first, and channels where most tries came back empty (music, no speech) go to the back.
  * Shorts and newest first within a channel. Skips what can't be subtitled: longer than
  * MAX_LIBRARY_SECONDS, live streams and premieres (no length yet), channels marked speech: false or lang: 'yue'.
  * opus: also redo records made with the rougher fallback translator (once the better one works).

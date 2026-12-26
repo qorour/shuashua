@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Finds openly licensed photos (Wikimedia Commons, searched through the Openverse API — no key
+// Finds openly licensed photos (Wikimedia Commons, searched through the Openverse API: no key
 // needed) for story backgrounds and picture cards. Images are hot-linked as Wikimedia
 // thumbnails with attribution, so nothing large lands in the repo.
 //

@@ -21,14 +21,14 @@ export function cleanText(text, zh = false) {
     .replace(/\[[^\]]*\]|［[^］]*］|【[^】]*】/g, ' ') // [Music] [音乐]
     .replace(/\((?:music|applause|laughter|laughs|笑声|音乐|掌声)[^)]*\)|（[^）]*(?:笑|音乐|掌声)[^）]*）/gi, ' ')
     .replace(/[♪♫]/g, ' ')
-    .replace(/^\s*[-–—>]+\s*/, '')
+    .replace(/^\s*[-\u2013\u2014>]+\s*/, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (zh) t = t.replace(/(?<=[㐀-鿿，。！？、])\s+(?=[㐀-鿿，。！？、])/g, '');
   return t;
 }
 
-/** A cue that starts with the previous sentence's full stop ("。 哇…") — drop the stray punctuation. */
+/** A cue that starts with the previous sentence's full stop ("。 哇…"): drop the stray punctuation. */
 export const tidyLine = (line) => String(line || '').replace(/^[\s，。！？、,.!?…]+/, '');
 
 /** SHOUTY ALL-CAPS CAPTIONS → normal sentence case. */
@@ -58,8 +58,8 @@ const JOIN_MAX = 8; // characters
 /**
  * The word splitter doesn't know most foreign names, so it cuts them into single characters: 沃 尔 玛, 阿 富 汗.
  * With the full dictionary (lookup(word) → [{ p, g, name }], CC-CEDICT) such runs of one-character words are joined
- * back into the word they spell. A name (capitalised pinyin in the dictionary) becomes a name token — shown with its
- * English name, never tracked as vocabulary — unless it's in the built-in word list (中国 stays a word to learn).
+ * back into the word they spell. A name (capitalised pinyin in the dictionary) becomes a name token (shown with its
+ * English name, never tracked as vocabulary) unless it's in the built-in word list (中国 stays a word to learn).
  * Careful about real sentences: 我 爱 你 is in the dictionary as a phrase, but three words you know stay three
  * words; an ordinary word is only joined when most of its characters mean little on their own (葡 萄 → 葡萄).
  */
@@ -136,7 +136,7 @@ export function statsFor(cues) {
   return { n, lv, w };
 }
 
-/** "我 我", "啊啊啊啊": a line that is one word said over and over — what speech models invent over music. */
+/** "我 我", "啊啊啊啊": a line that is one word said over and over; it's what speech models invent over music. */
 export function isRepeatedLine(line) {
   const words = parseLine(line).filter((t) => t.t === 'w').map((t) => t.zh);
   if (words.length >= 2 && new Set(words).size === 1) return true;

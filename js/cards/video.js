@@ -16,14 +16,26 @@ import { renderLine, renderEnglish } from '../render.js';
 import { shell, standardRail, railButton, afterSheetCloses } from './base.js';
 import { openWordSearch } from '../wordsheet.js';
 import { lineOf } from '../stars.js';
+import { SLOW } from '../tts.js';
 import { loadSubs, subsInfo, hasSubs as hasUsableSubs } from '../subs.js';
 
 const ERRORS = {
   2: 'This video link looks broken.', 5: 'This video can\'t play in this browser.', 100: 'This video was removed or made private.',
   101: 'The creator doesn\'t allow this video to play inside other apps.', 150: 'The creator doesn\'t allow this video to play inside other apps.',
-  153: 'YouTube needs this page to be served over http(s) — open it via the local server or your deployed URL.',
+  153: 'YouTube needs this page to be served over http(s). Open it via the local server or your deployed URL.',
 };
-const SLOW = 0.75;
+/**
+ * 🐢 The speed YouTube will really play that is closest to SLOW. It only plays some speeds (usually 0.25, 0.5, 0.75 …)
+ * and turns any other into the nearest one towards 1×, so 0.6 asked plainly would come back as 0.75. If SLOW itself
+ * isn't offered, the nearest slower one is used (it's meant to be slower), else the slowest below 1×.
+ */
+export function slowRate(available) {
+  const below = (available || []).filter((r) => r > 0 && r < 1);
+  if (!below.length || below.includes(SLOW)) return SLOW;
+  const slower = below.filter((r) => r <= SLOW);
+  return slower.length ? Math.max(...slower) : Math.min(...below);
+}
+const fmtRate = (r) => `${Math.round(r * 100) / 100}×`;
 const PS = { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 }; // YouTube's player states
 const SUBS_WAIT_MS = 12000; // give up waiting for a subtitle file after this long
 let subsSwaps = 0; // cards swapped out because their subtitles would not load (capped, so being offline cannot loop)
@@ -187,8 +199,8 @@ export function videoCard(app, spec) {
     if (i < 0) { subsBox.replaceChildren(); return; }
     cueIdx = i;
     const c = v.subs[i];
-    // Pinyin over every word by default (Settings → Pinyin on videos), and the English line — on English videos
-    // that's what they're saying — unless it's switched off (the EN button on the video, or Settings).
+    // Pinyin over every word by default (Settings → Pinyin on videos), and the English line (on English videos
+    // that's what they're saying) unless it's switched off (the EN button on the video, or Settings).
     const s = app.state.settings;
     const enMode = s.vidEnglish || 'show';
     const showEn = c.en && enMode !== 'off';
@@ -301,7 +313,7 @@ export function videoCard(app, spec) {
   };
   // TikTok-style mute toggle on the video itself (top-right corner).
   const muteBtn = isIG ? null : h('button.vmute', { 'aria-label': 'Mute', onclick: (e) => { e.stopPropagation(); setSound(!(soundOn() && !player?.isMuted?.())); } });
-  // Shown when the browser refused to start with sound — one tap fixes it.
+  // Shown when the browser refused to start with sound: one tap fixes it.
   const soundPill = isIG ? null : h('button.vsound-pill', { hidden: true, onclick: (e) => { e.stopPropagation(); setSound(true); } }, '🔇 Tap for sound');
   if (muteBtn) vbox.append(muteBtn, soundPill);
   /** Show or hide the pill; while it shows, the subtitles sit above it instead of under it. */
@@ -341,7 +353,7 @@ export function videoCard(app, spec) {
   };
   /**
    * Sound blocked (iPhone/Safari only allow it after a tap *inside* the player): let the next tap
-   * reach YouTube's player instead of our tap layer. That tap pauses it — and from there it can
+   * reach YouTube's player instead of our tap layer. That tap pauses it, and from there it can
    * play with sound.
    */
   const needTap = (refused = false) => {
@@ -391,7 +403,7 @@ export function videoCard(app, spec) {
         onReady: () => {
           ready = true;
           hideYouTubeCaptions();
-          if (slow) player.setPlaybackRate?.(SLOW);
+          if (slow) player.setPlaybackRate?.(slowRate(player.getAvailablePlaybackRates?.()));
           if (wantPlay) { syncSound(); player.playVideo(); checkAutoplay(); }
           drawMute();
           clearInterval(pollTimer);
@@ -443,7 +455,7 @@ export function videoCard(app, spec) {
 
   /**
    * Browsers can refuse to start a video with sound (no tap on the page yet). YouTube then either
-   * stalls or plays muted — either way, keep it playing muted and offer one-tap sound. Runs every
+   * stalls or plays muted: either way, keep it playing muted and offer one-tap sound. Runs every
    * time the card starts, including for a player that was warmed up while still off screen.
    */
   function checkAutoplay() {
@@ -517,8 +529,9 @@ export function videoCard(app, spec) {
     slow = on;
     slowBtn?.classList.toggle('on', on);
     slowBtn?.setAttribute('aria-pressed', String(on));
-    if (ready) player.setPlaybackRate?.(on ? SLOW : 1);
-    if (on) toast('🐢 Slower (0.75×) — tap 🐢 again for normal speed', 1800);
+    const rate = on ? slowRate(ready ? player.getAvailablePlaybackRates?.() : null) : 1;
+    if (ready) player.setPlaybackRate?.(rate);
+    if (on) toast(`🐢 Slower (${fmtRate(rate)}). Tap 🐢 again for normal speed`, 1800);
   };
 
   card.expected = expectedMs(v);
@@ -535,7 +548,7 @@ export function videoCard(app, spec) {
   /** The word sheet closed: carry on where it paused (unless you have left the card meanwhile). */
   /**
    * For the word sheet: a function that plays the line where `zh` is said (the one on screen if it has it), then
-   * pauses again — or null when the video isn't in Mandarin (an English video never says the Chinese word).
+   * pauses again, or null when the video isn't in Mandarin (an English video never says the Chinese word).
    */
   /** The subtitle line with `zh` in it: the one on screen if it has it, else the first. → index or -1. */
   const cueWith = (zh) => {
@@ -543,7 +556,7 @@ export function videoCard(app, spec) {
     const has = (c) => c.tokens.some((t) => t.t === 'w' && t.zh.includes(zh));
     return cueIdx >= 0 && has(v.subs[cueIdx]) ? cueIdx : v.subs.findIndex(has);
   };
-  /** Where you are with `zh` right now — this video, its line and when it's said — for a ⭐ star to keep (null: no line has it). */
+  /** Where you are with `zh` right now (this video, its line and when it's said) for a ⭐ star to keep (null: no line has it). */
   card.momentFor = (zh) => {
     if (isIG) return null;
     const i = cueWith(zh);
@@ -622,7 +635,7 @@ export function videoCard(app, spec) {
     app.store.saveSoon();
     syncEn();
     card.refresh();
-    toast(s.vidEnglish === 'off' ? 'English line off — tap EN to bring it back' : 'English line on', 1600);
+    toast(s.vidEnglish === 'off' ? 'English line off. Tap EN to bring it back' : 'English line on', 1600);
   } }, h('span.rail-txt', { 'aria-hidden': 'true' }, 'EN'), h('span.rail-lbl', 'English')) : null;
   const syncEn = () => { const on = (app.state.settings.vidEnglish || 'show') !== 'off'; enBtn?.classList.toggle('on', on); enBtn?.setAttribute('aria-pressed', String(on)); };
   syncEn();

@@ -160,7 +160,7 @@ for (const h of hanzi) {
 
 export const byId = new Map(items.map((i) => [i.id, i]));
 
-/** word → [{id, line}] — where a word appears, for examples and spotlight cards. */
+/** word → [{id, line}]: where a word appears, for examples and spotlight cards. */
 export const wordIndex = new Map();
 for (const it of items) {
   it.lines.forEach((l, li) => {

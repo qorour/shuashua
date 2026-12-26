@@ -1,5 +1,5 @@
 // Per-skill accuracy. Every drill answer lands in one skill; the feed then gives more practice
-// to whatever you're weakest at, and tunes each drill so you get roughly 80–85% right — hard
+// to whatever you're weakest at, and tunes each drill so you get roughly 80–85% right: hard
 // enough to stretch you, easy enough to keep going ("desirable difficulty"). Pure, no DOM.
 export const SKILLS = {
   vocab: { emoji: '📚', en: 'Vocabulary', zh: '词汇' },
@@ -65,5 +65,5 @@ export function weakest(state) {
 
 export function whyWeak(state, skill, fallback) {
   const w = weakest(state);
-  return w?.skill === skill ? `🎯 Extra ${SKILLS[skill].en.toLowerCase()} practice — you're at ${Math.round(w.acc * 100)}%` : fallback;
+  return w?.skill === skill ? `🎯 Extra ${SKILLS[skill].en.toLowerCase()} practice: you're at ${Math.round(w.acc * 100)}%` : fallback;
 }

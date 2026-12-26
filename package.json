@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "刷刷 ShuaShua — a personal, no-paywall doomscroll feed for learning Mandarin (HSK 2–3).",
+  "description": "刷刷 ShuaShua: scroll your way to Mandarin fluency. A personal, no-paywall feed for learning Mandarin (HSK 2–3).",
   "scripts": {
     "dev": "node tools/serve.mjs --subs",
     "setup": "node tools/setup.mjs",

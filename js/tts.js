@@ -1,13 +1,18 @@
 // Speech, best first:
 //  1. clips pre-recorded with natural neural voices (audio/*.mp3, indexed by data/audio.json, made by
-//     `npm run audio`) — the same on every device, with word timings for karaoke;
-//  2. clips the PC recorded on demand (audio/x/*.mp3, data/audio-more.json — tools/say.mjs): a word from a
+//     `npm run audio`): the same on every device, with word timings for karaoke;
+//  2. clips the PC recorded on demand (audio/x/*.mp3, data/audio-more.json, made by tools/say.mjs): a word from a
 //     subtitle that has no recording yet is recorded the first time you tap it while `npm run dev` runs, then
 //     kept (and sent to GitHub, so the phone has it too);
 //  3. a natural device voice (Edge, Chrome, Safari, Android: Web Speech API);
-//  4. nothing — a word says 'none' (the word sheet explains and offers other ways to hear it), a line runs
+//  4. nothing: a word says 'none' (the word sheet explains and offers other ways to hear it), a line runs
 //     its karaoke in silence. Never a robotic system voice (eSpeak on Linux), unless you pick one in Settings.
 import { audioKey } from './voices.js';
+
+/** 🐢 "Slower", everywhere (videos, lesson playback, drills, speaking practice): this share of normal speed. */
+export const SLOW = 0.6;
+/** The speech rate that counts as normal speed (Settings → Speed starts here; recordings play at rate / NORMAL_RATE). */
+export const NORMAL_RATE = 0.9;
 
 /** The longest text the PC records on demand (tools/say.mjs has the same limit). */
 const RECORD_MAX = 60;
@@ -47,7 +52,7 @@ function rank(v) {
   return s;
 }
 
-/** 60 ms of silence as a WAV blob — played on the first tap so iOS lets us play audio later. */
+/** 60 ms of silence as a WAV blob: played on the first tap so iOS lets us play audio later. */
 function silentWav() {
   const n = 480;
   const buf = new ArrayBuffer(44 + n);
@@ -68,7 +73,7 @@ export class TTS {
     this.rec = null; // recorded clips: key → { f: file id, m: [[charEnd, ms]], s/e: slice ms }
     this.byText = new Map();
     this.more = new Map(); // recordings the PC made on demand: key → { f: 'x/<id>' }
-    // { ready() → can the PC record right now?, make(text, code) → Promise<{ f } | null> } — set by main.js
+    // { ready() → can the PC record right now?, make(text, code) → Promise<{ f } | null> }, set by main.js
     // when the dev server is there (never on the deployed site).
     this.recorder = null;
     this.el = typeof Audio !== 'undefined' ? new Audio() : null;
@@ -184,7 +189,7 @@ export class TTS {
    * Speak `text`. Resolves 'done' | 'canceled' | 'blocked' | 'error' | 'none' (a word with no recording and
    * no natural voice to say it: show another way to hear it).
    * opts: { code (voice code), py (word reading), rate, gender, voiceURI, onStart, onBoundary(charIndex, len),
-   *         onRecording(on) — the PC is recording it right now (a second or two) }
+   *         onRecording(on): the PC is recording it right now (a second or two) }
    */
   speak(text, opts = {}) {
     const rec = this.el && this.recordedFor(text, opts.code, opts.py);
@@ -264,7 +269,7 @@ export class TTS {
       raf = requestAnimationFrame(tick);
     };
     // The recording exists but won't load (offline, or the app server stopped): retry once, then
-    // fall back — but never to a robotic device voice (see unavailable()).
+    // fall back, but never to a robotic device voice (see unavailable()).
     // A load error and the rejected play() both report the same failure; each attempt counts once.
     let attempt = 0;
     let failing = false;
@@ -345,7 +350,7 @@ export class TTS {
   /** Say it with a device voice (natural() picks it: never call this with no voice). */
   speakBrowser(text, opts = {}, voice = this.voiceFor(opts.gender, opts.voiceURI)) {
     if (!this.supported || !voice) return opts.code === 'w' ? this.none() : this.silent(text, opts);
-    // Robotic engines (eSpeak, only when you picked one) race through Chinese — slow them down a lot.
+    // Robotic engines (eSpeak, only when you picked one) race through Chinese; slow them down a lot.
     const rate = (opts.rate ?? 0.9) * (voice && isRobotic(voice) ? 0.72 : 0.92);
     const u = new SpeechSynthesisUtterance(text);
     u.lang = voice?.lang || 'zh-CN';

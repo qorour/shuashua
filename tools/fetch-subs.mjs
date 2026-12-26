@@ -32,7 +32,7 @@ const lib = await loadLibrary();
 const store = await new SubsStore(process.env.SUBS_DIR || path.join(ROOT, 'data', 'subs'), { readOnly: args.includes('--dry-run') }).load();
 const mine = new Map(IDS.filter((id) => ID_RE.test(id) && !lib.byId.has(id)).map((id) => [id, customVideo({ id })])); // ids that aren't in the library
 const queue = candidates(lib, store, { limit: IDS.length || LIMIT, ids: IDS, custom: mine });
-if (!queue.length) { console.log('Nothing to do — every eligible video has subtitles (or has no speech).'); process.exit(0); }
+if (!queue.length) { console.log('Nothing to do: every eligible video has subtitles (or has no speech).'); process.exit(0); }
 if (args.includes('--dry-run')) {
   for (const v of queue) console.log(`  ${v.id}  ${(lib.channels[v.ch]?.name || v.ch).padEnd(24)} ${v.short ? 'Short' : 'video'}  ${v.t.slice(0, 60)}${store.has(v.id) ? '  (redo)' : ''}`);
   console.log(`${queue.length} videos would get subtitles.`);
@@ -64,13 +64,13 @@ if (running) {
 const claim = await store.claimWorker();
 if (!claim.ok) { console.error(`Another ShuaShua${claim.pid ? ` (process ${claim.pid})` : ''} is already making subtitles. Wait for it to finish, or stop it first.`); process.exit(1); }
 
-console.log(`Making subtitles for ${queue.length} videos on this computer (about a minute each; Ctrl+C stops — nothing is lost)…`);
+console.log(`Making subtitles for ${queue.length} videos on this computer (about a minute each; Ctrl+C stops, nothing is lost)…`);
 let made = 0, none = 0, failed = 0, inARow = 0;
 let stopping = false; // Ctrl+C was pressed: the loop below ends, and the video that was in progress counts for nothing
 let hardStop = null; //  fallback timer, see the SIGINT handler
 const t0 = Date.now();
 // close() (not stop()): a video still downloading must not start a new generator afterwards.
-const finish = async (why) => { clearTimeout(hardStop); gen.close(); try { await store.save(); } catch { /* best effort */ } store.releaseWorker(); console.log(`${why} ${made} new — ${store.count()} videos have subtitles.`); };
+const finish = async (why) => { clearTimeout(hardStop); gen.close(); try { await store.save(); } catch { /* best effort */ } store.releaseWorker(); console.log(`${why} ${made} new: ${store.count()} videos have subtitles.`); };
 process.on('SIGINT', () => {
   if (stopping) process.exit(1); // a second Ctrl+C: leave right now
   stopping = true;
@@ -88,11 +88,11 @@ for (const [i, v] of queue.entries()) {
     none++; inARow = 0;
     await recordOutcome(store, v, r);
     console.log(`– ${r.status === 'gone' ? 'unavailable' : r.why === 'language' ? 'not English or Mandarin' : r.why === 'quality' ? 'not enough real speech' : 'no speech'}`);
-  } else { failed++; inARow++; console.log(`✗ ${r.detail || r.status}`); await appendLog([`${r.status} ${v.id} — ${r.detail || ''}`], LOG); }
+  } else { failed++; inARow++; console.log(`✗ ${r.detail || r.status}`); await appendLog([`${r.status} ${v.id}: ${r.detail || ''}`], LOG); }
   store.spendToday(1);
   await store.save();
-  if (r.status === 'limited' || r.status === 'bot') { console.warn(`⚠ YouTube is ${r.status === 'limited' ? 'rate-limiting downloads' : 'asking for a bot check'} — stopping here. Try again later${r.status === 'bot' ? ', or update: npm run setup -- --update' : ''}.`); break; }
-  if (inARow >= MAX_IN_A_ROW) { console.warn(`⚠ ${MAX_IN_A_ROW} videos in a row failed — stopping here (details: .cache/subs.log).`); break; }
+  if (r.status === 'limited' || r.status === 'bot') { console.warn(`⚠ YouTube is ${r.status === 'limited' ? 'rate-limiting downloads' : 'asking for a bot check'}; stopping here. Try again later${r.status === 'bot' ? ', or update: npm run setup -- --update' : ''}.`); break; }
+  if (inARow >= MAX_IN_A_ROW) { console.warn(`⚠ ${MAX_IN_A_ROW} videos in a row failed; stopping here (details: .cache/subs.log).`); break; }
   const left = queue.length - i - 1;
   if (left && (i + 1) % 5 === 0) console.log(`    …about ${Math.round(((Date.now() - t0) / (i + 1)) * left / 60000)} min to go`);
 }

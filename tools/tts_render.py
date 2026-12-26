@@ -1,5 +1,5 @@
 # Renders speech jobs with Microsoft's neural voices via edge-tts (Edge's free read-aloud
-# service). Called by tools/build-audio.mjs — not meant to be run by hand.
+# service). Called by tools/build-audio.mjs: not meant to be run by hand.
 #   python tools/tts_render.py jobs.json audio_dir results.jsonl
 # jobs.json: {"voices": {...}, "jobs": [{"key", "text", "code", "carrier"?: {"text", "target"}}]}
 # Each result line: {"key", "f": file id, "m": [[charEnd, ms], ...], "s"/"e": sprite ms} or {"key", "error"}

@@ -100,7 +100,7 @@ export class Feed {
       this.cards.push(card);
       this.io.observe(card.el);
     }
-    if (!this.cards.length) this.scroller.append(h('div.empty', 'Nothing to show yet — check your connection or add content in the ＋ tab.'));
+    if (!this.cards.length) this.scroller.append(h('div.empty', 'Nothing to show yet. Check your connection or add content in the ＋ tab.'));
   }
 
   /** Download the recordings a card will need while it's still a few swipes away. */
@@ -388,7 +388,7 @@ export class Feed {
     return { item: item?.id || null, line: lineOf(line._tokens), en, title: item?.en || '' };
   }
 
-  /** Press and hold a word: ⭐ star it on the spot, with this moment — the video keeps playing. */
+  /** Press and hold a word: ⭐ star it on the spot, with this moment; the video keeps playing. */
   bindLongPress() {
     const HOLD_MS = 480;
     let timer = null;
@@ -417,7 +417,7 @@ export class Feed {
     const tok = w._tok;
     const moment = this.momentOf(card, w);
     const already = isStarred(this.app.state, tok.zh);
-    if (already && (!moment || hasMoment(this.app.state, tok.zh, moment))) { toast(`⭐ ${tok.zh} is already starred — tap it to see where`, 2200); return; }
+    if (already && (!moment || hasMoment(this.app.state, tok.zh, moment))) { toast(`⭐ ${tok.zh} is already starred. Tap it to see where`, 2200); return; }
     const info = wordInfo(tok);
     starWord(this.app, tok.zh, { py: (info.syl || []).join(' '), gloss: info.gloss || '', moment });
     if (card) card.signals.stars = (card.signals.stars || 0) + 1;
@@ -425,7 +425,7 @@ export class Feed {
     const burst = h('span.star-burst', { 'aria-hidden': 'true' }, '★');
     w.append(burst);
     setTimeout(() => burst.remove(), 900);
-    toast(already ? `⭐ Kept this moment for ${tok.zh} too` : `⭐ ${tok.zh} starred — it'll stand out and come first in your reviews`, 2600);
+    toast(already ? `⭐ Kept this moment for ${tok.zh} too` : `⭐ ${tok.zh} starred: it'll stand out and come first in your reviews`, 2600);
   }
 
   bindTaps() {

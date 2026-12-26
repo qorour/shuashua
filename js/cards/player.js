@@ -1,5 +1,7 @@
 // Plays a list of lines through TTS with karaoke highlighting. Shared by every card that
 // has Chinese lines (stories, dialogues, facts, grammar examples, slang, speaking).
+import { SLOW } from '../tts.js';
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class LinePlayer {
@@ -27,7 +29,7 @@ export class LinePlayer {
 
   get rate() {
     const base = this.rateOverride || this.app.state.settings.rate || 0.9;
-    return this.slow ? Math.max(0.5, base * 0.7) : base;
+    return this.slow ? Math.max(0.5, base * SLOW) : base;
   }
 
   async play(from = this.idx) {
@@ -73,7 +75,7 @@ export class LinePlayer {
         const t0 = performance.now();
         const total = this.app.tts.estimate(text, this.rate);
         clearInterval(this.timer);
-        // Not every voice reports word boundaries — fall back to an even sweep.
+        // Not every voice reports word boundaries: fall back to an even sweep.
         this.timer = setInterval(() => {
           if (gotBoundary || run !== this.run) return clearInterval(this.timer);
           markTo(Math.floor(((performance.now() - t0) / total) * marks.length));

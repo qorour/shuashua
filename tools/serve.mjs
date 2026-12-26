@@ -3,21 +3,21 @@
 //   npm run dev                    → http://localhost:8080, with automatic subtitles
 //   PORT=3000 npm run dev
 //   node tools/serve.mjs           → plain static server (no subtitle fetching)
-// It listens on this computer only (127.0.0.1). Your phone uses the deployed site (GitHub Pages — see
+// It listens on this computer only (127.0.0.1). Your phone uses the deployed site (GitHub Pages, see
 // README), so it doesn't need to reach this server. To also open the feed from another device on
 // your Wi-Fi: LAN=1 npm run dev (note: phones treat a LAN http:// address as "insecure", so the
 // mic and offline mode only work on https or on localhost). Even then, sending to GitHub and changing
 // settings only work from this computer.
 //
 // With --subs (what `npm run dev` passes), it also makes tap-able Chinese subtitles for videos in the
-// background — speech recognition + translation on this computer (tools/subs-service.mjs) — and can
+// background, with speech recognition + translation on this computer (tools/subs-service.mjs), and can
 // send them to your GitHub repo so the deployed site on your phone gets them. SUBS=off turns that
 // off; YTDLP / SUBGEN / SUBS_DIR override yt-dlp, the generator and the subtitle folder (tests);
 // SUBS_BACKGROUND=off makes subtitles only for the videos the app asks for (tests).
 //
 // The API (/api/…) only answers requests for this server's own address (so a web page on another
 // site can't reach it through DNS tricks), from the app itself (not other sites), and POSTs must
-// carry the header X-ShuaShua: 1 — which a web page on another site can't send without asking
+// carry the header X-ShuaShua: 1, which a web page on another site can't send without asking
 // permission first (and this server never grants it).
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -69,14 +69,14 @@ if (subs && process.env.DICT !== 'off') {
   import('./build-dict.mjs')
     .then((m) => m.ensureDict({ log: (msg) => console.log(`  [dictionary] ${msg}`) }))
     .then((meta) => { if (meta) { subs.noteChange?.(); return subs.rejoinNames?.(); } })
-    .catch((err) => console.log(`  [dictionary] couldn't build it (${err.message}) — word look-ups use the built-in list until then; npm run dict tries again`));
+    .catch((err) => console.log(`  [dictionary] couldn't build it (${err.message}); word look-ups use the built-in list until then; npm run dict tries again`));
 }
 
 const json = (res, code, body) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(body == null ? '' : JSON.stringify(body));
 
 const local = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 
-// Names this server answers to: this computer, and — only with LAN=1 — its Wi-Fi address and host name.
+// Names this server answers to: this computer, and (only with LAN=1) its Wi-Fi address and host name.
 const LOCAL_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 const lanNames = () => {
   const names = new Set([os.hostname().toLowerCase()]);
@@ -208,7 +208,7 @@ server.on('error', async (err) => {
     console.error(`\n  Port ${port} is being used by another program.\n  Pick a different one, e.g.:  PORT=8090 npm run dev\n`);
     process.exit(1);
   }
-  console.warn(`  Port ${port} is busy (another program) — trying ${port + 1}…`);
+  console.warn(`  Port ${port} is busy (another program), trying ${port + 1}…`);
   console.warn('  Heads-up: progress is saved per address, so open ShuaShua on the same port each time.');
   port += 1;
   server.listen(port, HOST);
@@ -219,7 +219,7 @@ server.on('listening', () => {
   if (LAN) {
     for (const nets of Object.values(os.networkInterfaces())) for (const n of nets || []) if (n.family === 'IPv4' && !n.internal) console.log(`  → http://${n.address}:${port}  (other devices on the same Wi-Fi)`);
   } else console.log('  (This computer only. Your phone uses the deployed site: npm run deploy. LAN=1 npm run dev opens it to your Wi-Fi too.)');
-  if (!subs) console.log('  (Subtitles: not made by this server — `npm run dev` turns them on.)');
+  if (!subs) console.log('  (Subtitles: not made by this server; `npm run dev` turns them on.)');
   else console.log('  Leave this running: it keeps making subtitles in the background (one video ≈ 1 min).');
   console.log('');
 });

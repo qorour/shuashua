@@ -23,9 +23,9 @@ import { renderAdd } from './views/add.js';
 const store = createStore();
 // Shown at the bottom of Settings, so you can tell which version a phone is running. Same number as CACHE in sw.js
 // (bump both together; tools/tests/ui.test.mjs checks).
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 const app = {
-  version: `${APP_VERSION} (19 Dec 2026)`,
+  version: `${APP_VERSION} (20 Dec 2026)`,
   store,
   get state() { return store.state; },
   tts: new TTS(),
@@ -353,11 +353,11 @@ app.moreVideos = async () => {
   if (srv?.enabled) {
     const r = await app.askForSubs();
     const st = await serverStatus();
-    toast(r ? `⬇️ ${r.queued} videos lined up, best matches first — about ${st?.avgSecs || 60} s each. They join the feed one by one.` : '⚠️ Couldn\'t reach the subtitle maker', 6000);
+    toast(r ? `⬇️ ${r.queued} videos lined up, best matches first, about ${st?.avgSecs || 60} s each. They join the feed one by one.` : '⚠️ Couldn\'t reach the subtitle maker', 6000);
     return;
   }
   const n = await app.syncSubs({ quiet: true });
-  toast(n ? `🎬 ${n} new video${n === 1 ? '' : 's'} with subtitles` : srv ? `Subtitles are off on this server: ${srv.reason || 'run npm run dev'}` : '✓ Up to date — new videos arrive when your PC sends them', 5000);
+  toast(n ? `🎬 ${n} new video${n === 1 ? '' : 's'} with subtitles` : srv ? `Subtitles are off on this server: ${srv.reason || 'run npm run dev'}` : '✓ Up to date. New videos arrive when your PC sends them', 5000);
 };
 
 function openReset() {
@@ -416,13 +416,13 @@ app.bus.addEventListener('words-changed', () => app.onProgress());
 // ── offline support ─────────────────────────────────────────────────────────
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
   // A new version was deployed: its service worker takes over by itself (skipWaiting + claim). The page then still runs
-  // the old code until it reloads, so reload once — at once if the app has only just opened, else when you tap the note.
+  // the old code until it reloads, so reload once: at once if the app has only just opened, else when you tap the note.
   const hadWorker = Boolean(navigator.serviceWorker.controller);
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadWorker || reloading) return; // the very first visit already runs the newest code
     if (performance.now() < 20000) { reloading = true; location.reload(); return; }
-    const note = h('button.update-note', { onclick: () => { reloading = true; location.reload(); } }, '✨ ShuaShua was updated — tap to load the new version');
+    const note = h('button.update-note', { onclick: () => { reloading = true; location.reload(); } }, '✨ ShuaShua was updated. Tap to load the new version');
     document.body.append(note);
   });
   navigator.serviceWorker.register('sw.js').then((reg) => {

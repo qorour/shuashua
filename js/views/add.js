@@ -16,7 +16,7 @@ export function renderAdd(app, root) {
   const lib = async () => {
     libStatus.textContent = 'Loading pinyin converter…';
     const l = await loadPinyinLib();
-    libStatus.textContent = l ? '' : 'Pinyin converter unavailable (offline?) — using the built-in dictionary.';
+    libStatus.textContent = l ? '' : 'Pinyin converter unavailable (offline?), using the built-in dictionary.';
     return l;
   };
 
@@ -39,9 +39,9 @@ export function renderAdd(app, root) {
     app.refreshCustom();
     if (needsOurs(rec)) {
       // The PC (npm run dev) makes the subtitles; the video joins the feed once they exist.
-      toast(subsServer()?.enabled ? 'Added — your PC is making its subtitles; it joins your feed when they\'re ready' : 'Added — it joins your feed once your PC has made its subtitles', 5000);
+      toast(subsServer()?.enabled ? 'Added. Your PC is making its subtitles; it joins your feed when they\'re ready' : 'Added. It joins your feed once your PC has made its subtitles', 5000);
       app.askForSubs?.();
-    } else toast('Added — it\'ll show up near the top of your feed');
+    } else toast('Added. It\'ll show up near the top of your feed');
     draw();
   };
 
@@ -49,7 +49,7 @@ export function renderAdd(app, root) {
     yt() {
       const url = h('input.search', { type: 'url', placeholder: 'https://www.youtube.com/shorts/… or watch?v=…', 'aria-label': 'YouTube link' });
       const title = h('input.search', { type: 'text', placeholder: 'Title (optional)', 'aria-label': 'Title' });
-      const subsText = h('textarea', { rows: 4, placeholder: 'Optional: paste .srt / .vtt subtitles (Chinese, or Chinese + English) — or pick a file below', 'aria-label': 'Subtitles' });
+      const subsText = h('textarea', { rows: 4, placeholder: 'Optional: paste .srt / .vtt subtitles (Chinese, or Chinese + English), or pick a file below', 'aria-label': 'Subtitles' });
       const file = h('input', { type: 'file', accept: '.srt,.vtt,text/vtt,text/plain', onchange: async (e) => { const f = e.target.files[0]; if (f) subsText.value = await f.text(); } });
       const preview = h('div.add-preview');
       url.addEventListener('input', () => {
@@ -78,7 +78,7 @@ export function renderAdd(app, root) {
     ig() {
       const url = h('input.search', { type: 'url', placeholder: 'https://www.instagram.com/reel/…', 'aria-label': 'Instagram link' });
       const title = h('input.search', { type: 'text', placeholder: 'Title (optional)', 'aria-label': 'Title' });
-      const transcript = h('textarea', { rows: 4, placeholder: 'Optional: type or paste what they say in Chinese — it becomes tap-able pinyin subtitles under the reel', 'aria-label': 'Transcript' });
+      const transcript = h('textarea', { rows: 4, placeholder: 'Optional: type or paste what they say in Chinese. It becomes tap-able pinyin subtitles under the reel', 'aria-label': 'Transcript' });
       const add = h('button.btn.primary', { onclick: async () => {
         const p = parseInstagram(url.value);
         if (!p) return toast('That doesn\'t look like an Instagram reel/post link');
@@ -93,12 +93,12 @@ export function renderAdd(app, root) {
       } }, icon('plus'), ' Add to my feed');
       return h('div.add-form',
         h('label', 'Instagram link', url), h('label', 'Title', title), h('label', 'Transcript (optional)', transcript),
-        h('p.muted.small', 'Instagram embeds can\'t be synced like YouTube, so a transcript shows as tap-able lines below the reel. Some reels refuse to embed — you\'ll get an "Open in Instagram" button instead.'),
+        h('p.muted.small', 'Instagram embeds can\'t be synced like YouTube, so a transcript shows as tap-able lines below the reel. Some reels refuse to embed; you\'ll get an "Open in Instagram" button instead.'),
         h('label', 'Topics (optional)'), topicPicker(), add, libStatus);
     },
     text() {
       const title = h('input.search', { type: 'text', placeholder: 'Title, e.g. 我的周末', 'aria-label': 'Title' });
-      const text = h('textarea', { rows: 7, placeholder: 'Paste any Chinese — a song lyric, a WeChat message, a news line…\nOptional: add a translation per line with " = English"', 'aria-label': 'Chinese text' });
+      const text = h('textarea', { rows: 7, placeholder: 'Paste any Chinese: a song lyric, a WeChat message, a news line…\nOptional: add a translation per line with " = English"', 'aria-label': 'Chinese text' });
       const preview = h('div.add-preview.text');
       const go = h('button.btn', { onclick: async () => {
         if (!/[㐀-鿿]/.test(text.value)) return toast('Paste some Chinese text first');

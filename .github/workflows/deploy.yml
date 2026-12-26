@@ -1,5 +1,5 @@
-# Publishes ShuaShua to GitHub Pages — on every push (your PC pushes new subtitles by itself while
-# `npm run dev` runs) — and once a day refreshes the YouTube library (new uploads from
+# Publishes ShuaShua to GitHub Pages on every push (your PC pushes new subtitles by itself while
+# `npm run dev` runs), and once a day refreshes the YouTube library (new uploads from
 # tools/channels.json, each checked to be embeddable) before deploying.
 name: Deploy
 
@@ -31,7 +31,7 @@ jobs:
 
       - name: Refresh YouTube library
         if: github.event_name != 'push'
-        run: node tools/refresh-youtube.mjs || echo "::warning::Refresh failed — keeping the existing library"
+        run: node tools/refresh-youtube.mjs || echo "::warning::Refresh failed: keeping the existing library"
 
       # Subtitles aren't made here: they're made on your PC (`npm run dev`: speech recognition +
       # translation) and arrive with its pushes. New videos join the feed once their subtitles exist.

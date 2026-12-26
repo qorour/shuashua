@@ -8,7 +8,7 @@
 //   npm run dict -- --force             build again even though it's there
 // `npm run setup` runs it, and `npm run dev` does too when data/cedict/ is missing.
 //
-// CC-CEDICT © MDBG and contributors, licensed CC BY-SA 4.0 — https://cc-cedict.org/wiki/ (data/cedict/meta.json says so too).
+// CC-CEDICT © MDBG and contributors, licensed CC BY-SA 4.0: https://cc-cedict.org/wiki/ (data/cedict/meta.json says so too).
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -98,7 +98,7 @@ const decode = (buf) => (buf[0] === 0x1f && buf[1] === 0x8b ? zlib.gunzipSync(bu
 /** Write the 64 files + meta.json into `dir`, replacing what was there in one go (a half-written set is never left behind). */
 export async function writeDict(text, dir = DICT_DIR) {
   const { shards, words, header } = buildShards(text);
-  if (words < 1) throw new Error('no dictionary entries found — is that a CC-CEDICT file?');
+  if (words < 1) throw new Error('no dictionary entries found. Is that a CC-CEDICT file?');
   const tmp = `${dir}.tmp-${process.pid}`;
   await fs.rm(tmp, { recursive: true, force: true });
   await fs.mkdir(tmp, { recursive: true });
@@ -148,7 +148,7 @@ export async function ensureDict({ dir = DICT_DIR, url = CEDICT_URL, log = () =>
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const file = args.find((a) => !a.startsWith('--'));
-  if (!file && !args.includes('--force') && dictReady()) { console.log('  ✓ dictionary already built (data/cedict/) — npm run dict -- --force builds it again'); process.exit(0); }
+  if (!file && !args.includes('--force') && dictReady()) { console.log('  ✓ dictionary already built (data/cedict/); npm run dict -- --force builds it again'); process.exit(0); }
   try {
     console.log(file ? `  reading ${file} …` : '  downloading CC-CEDICT (about 4 MB) …');
     const text = file ? decode(await fs.readFile(file)) : await download();

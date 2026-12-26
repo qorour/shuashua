@@ -20,7 +20,7 @@ export function supplyCard(app, spec) {
     const st = await serverStatus();
     if (st?.enabled) {
       btn.textContent = '⬇️ Get subtitles for more videos';
-      const now = st.current ? `Now: “${st.current.title.slice(0, 40)}” — ${st.current.stepText}.` : st.paused ? `Paused ${st.pausedMins} min (YouTube asked us to slow down).` : st.queued ? 'Next one starting…' : 'Waiting for work.';
+      const now = st.current ? `Now: “${st.current.title.slice(0, 40)}”, ${st.current.stepText}.` : st.paused ? `Paused ${st.pausedMins} min (YouTube asked us to slow down).` : st.queued ? 'Next one starting…' : 'Waiting for work.';
       status.textContent = `${ready} videos ready so far. ${now}${st.queued ? ` ${st.queued} in line.` : ''}`;
     } else {
       btn.textContent = '🔄 Check for new videos';

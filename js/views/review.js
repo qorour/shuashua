@@ -43,7 +43,7 @@ export function renderReview(app, root) {
     const learning = K.learningWords(st);
     stage.replaceChildren(h('div.all-done',
       h('div.big-emoji', '🎉'),
-      h('h2', done ? `Nice — ${done} reviewed!` : 'All caught up!'),
+      h('h2', done ? `Nice, ${done} reviewed!` : 'All caught up!'),
       h('p.muted', 'New reviews appear as you look words up in the feed.'),
       h('div.row',
         h('a.btn.primary', { href: '#/' }, 'Back to the feed'),

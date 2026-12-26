@@ -195,6 +195,30 @@ test('scroll style is TikTok-paced: videos back to back, one learning card every
   }
 });
 
+test('short visits still get learning cards: the pacing carries over from one visit to the next', () => {
+  R.setRandom(mulberry32(7));
+  const order = [];
+  // 20 visits of 4 swipes each: fewer than the 5–8 cards between learning cards. Each used to start counting from
+  // zero, so none of them ever reached one.
+  simulate({ interests: ['food'], cards: 80, sessionEvery: 4, order });
+  R.setRandom(Math.random);
+  const learning = order.filter((t) => !['video', 'reel', 'milestone'].includes(t)).length;
+  assert.ok(learning >= 6, `${learning} learning cards in 80: ${order.join(' ')}`);
+  let run = 0;
+  for (const t of order) { run = ['video', 'reel', 'milestone'].includes(t) ? run + 1 : 0; assert.ok(run <= 14, `${run} cards without a learning card`); }
+  // what carries over is what you saw, kept with your progress
+  const st = defaultState();
+  R.markShown(st, { type: 'video', key: 'yt:a', video: { id: 'yt:a' } });
+  R.markShown(st, { type: 'video', key: 'yt:b', video: { id: 'yt:b' } });
+  assert.equal(st.pace.since, 2);
+  R.markShown(st, { type: 'quiz', key: 'q:1', word: '好' });
+  assert.equal(st.pace.since, 0);
+  st.pace.since = 6;
+  const ses = R.newSession();
+  R.nextCard(st, ses, { videos: [] });
+  assert.ok(ses.paceCarried);
+});
+
 test('seen cards stay seen: a reel shown (even if you reload right away) is not served again that week', () => {
   R.setRandom(mulberry32(5));
   const st = defaultState();
@@ -269,7 +293,7 @@ test('word splitting uses the dictionary to fix the browser segmenter', async ()
   assert.deepEqual(refineSegments(['太好', '吃', '了']), ['太', '好吃', '了']); // boundary moved
 });
 
-// (The subtitle-maker tests — made on this computer, shared requests, wish list, rate limits — moved to tools/tests/subs.test.mjs.)
+// (The subtitle-maker tests (made on this computer, shared requests, wish list, rate limits) moved to tools/tests/subs.test.mjs.)
 
 test('video taste: channels you enjoy rise, untried channels get a look, skipped ones sink', () => {
   R.setRandom(() => 0.5);
@@ -344,5 +368,5 @@ test('follow-up: after a reel you watched, a quick check on one new word from it
   R.setRandom(Math.random);
 });
 
-// (The subtitle data tests — old caption-era records flagged for redo, line tidying — and the Python
+// (The subtitle data tests (old caption-era records flagged for redo, line tidying) and the Python
 // generator tests (tools/tests/test_subgen.py) moved to tools/tests/subs.test.mjs.)

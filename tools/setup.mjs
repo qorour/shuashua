@@ -27,7 +27,7 @@ const quiet = (cmd, args) => spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8' 
 
 console.log('\n  刷刷 ShuaShua setup\n');
 const major = Number(process.versions.node.split('.')[0]);
-if (major < 18) { console.error(`  ✗ Node ${process.versions.node} is too old — install Node 18 or newer.`); process.exit(1); }
+if (major < 18) { console.error(`  ✗ Node ${process.versions.node} is too old; install Node 18 or newer.`); process.exit(1); }
 ok(`Node ${process.versions.node}`);
 
 if (!existsSync(PY)) {
@@ -35,7 +35,7 @@ if (!existsSync(PY)) {
   else {
     // Windows has the "py" launcher; Mac and Linux have python3.
     const found = (process.platform === 'win32' ? [['py', '-3'], ['python'], ['python3']] : [['python3'], ['python']]).find(([cmd, ...a]) => quiet(cmd, [...a, '--version']).status === 0);
-    if (!found) { console.error('  ✗ Python 3 not found — install it (https://www.python.org/downloads/), then re-run npm run setup.'); process.exit(1); }
+    if (!found) { console.error('  ✗ Python 3 not found; install it (https://www.python.org/downloads/), then re-run npm run setup.'); process.exit(1); }
     todo('creating .venv …');
     if (!sh(found[0], [...found.slice(1), '-m', 'venv', '.venv'])) process.exit(1);
   }
@@ -46,7 +46,7 @@ if (existsSync(PY)) {
   const want = [];
   if (UPDATE || !has('edge_tts')) want.push('edge-tts');
   // yt-dlp needs its YouTube helpers (yt-dlp-ejs, in [default]), browser impersonation (curl-cffi)
-  // and a JavaScript runtime (Deno, from PyPI) — without them most downloads from YouTube fail.
+  // and a JavaScript runtime (Deno, from PyPI); without them most downloads from YouTube fail.
   if (UPDATE || !existsSync(YTDLP) || !has('yt_dlp_ejs') || !has('curl_cffi')) want.push('yt-dlp[default,curl-cffi]');
   if (UPDATE || !existsSync(DENO)) want.push('deno');
   // Subtitles: speech recognition, Traditional → Simplified, and the OPUS-MT fallback translator.
@@ -58,7 +58,7 @@ if (existsSync(PY)) {
     if (CHECK) todo('missing: llama-cpp-python (the subtitle translator; OPUS-MT is used until it\'s there)');
     else {
       todo('installing llama-cpp-python (prebuilt, CPU) …');
-      if (!sh(PIP, ['install', '-q', '--only-binary=:all:', 'llama-cpp-python', '--extra-index-url', 'https://abetlen.github.io/llama-cpp-python/whl/cpu'])) todo('couldn\'t install it — subtitles will use the simpler OPUS-MT translator');
+      if (!sh(PIP, ['install', '-q', '--only-binary=:all:', 'llama-cpp-python', '--extra-index-url', 'https://abetlen.github.io/llama-cpp-python/whl/cpu'])) todo('couldn\'t install it; subtitles will use the simpler OPUS-MT translator');
     }
   }
   const v = quiet(YTDLP, ['--version']);
@@ -79,8 +79,8 @@ if (existsSync(PY)) {
       "hf_hub_download('unsloth/Qwen3-4B-Instruct-2507-GGUF', 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf')",
       "print('ok')",
     ].join('\n');
-    if (sh(PY, ['-c', script])) ok('subtitle models downloaded'); else todo('model download failed — npm run dev will fetch what is missing when it starts (that takes a while: about 4.5 GB)');
-  } else if (!CHECK && process.argv.includes('--no-models')) todo('models skipped — npm run dev downloads them when it starts, so expect a long first start (about 4.5 GB)');
+    if (sh(PY, ['-c', script])) ok('subtitle models downloaded'); else todo('model download failed; npm run dev will fetch what is missing when it starts (that takes a while: about 4.5 GB)');
+  } else if (!CHECK && process.argv.includes('--no-models')) todo('models skipped; npm run dev downloads them when it starts, so expect a long first start (about 4.5 GB)');
 }
 
 if (!existsSync(path.join(ROOT, 'node_modules', 'pinyin-pro'))) {
@@ -93,6 +93,6 @@ if (existsSync(path.join(ROOT, 'node_modules', 'pinyin-pro'))) ok('pinyin-pro (s
 if (existsSync(path.join(ROOT, 'data', 'cedict', 'meta.json'))) ok('full dictionary (data/cedict/, CC-CEDICT)');
 else if (CHECK) todo('full dictionary missing (npm run dev builds it, or: npm run dict)');
 else if (sh(process.execPath, [path.join(ROOT, 'tools', 'build-dict.mjs')])) ok('full dictionary (data/cedict/, CC-CEDICT)');
-else todo('dictionary not built — npm run dev tries again when it starts');
+else todo('dictionary not built; npm run dev tries again when it starts');
 
 console.log(CHECK ? '\n' : '\n  All set. Start the app with:  npm run dev   (leave it running: it makes subtitles in the background)\n');

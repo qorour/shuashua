@@ -133,7 +133,7 @@ const CFG = {
 };
 const vid = (n, extra = {}) => ({ id: idOf(n), t: `video ${n}`, ch: 'talk', short: false, pub: null, dur: 120, lvl: 3, topics: ['daily'], added: '2026-12-01', checked: '2026-12-01', ...extra });
 
-test('tidy: videos that have subtitles are never dropped to make room (cap) — and always counted first', () => {
+test('tidy: videos that have subtitles are never dropped to make room (cap), and always counted first', () => {
   // 50 videos in a channel with room for 40. Dates fall as the number rises, so video 50 is the OLDEST,
   // and videos 46-50 (the five oldest) already have subtitles.
   const videos = [];
@@ -529,7 +529,7 @@ test('library data: nothing too long is kept, topics follow the rules, dates are
   const subbed = new Set(Object.keys(realSubs.videos).filter((id) => ids.has(id))); // only videos that are in the library count for room
   const again = tidyLibrary(realLib.videos, realCfg, { subbed, none: new Set(Object.keys(realSubs.none || {})) });
   // Which videos the library keeps depends on which have subtitles. Your PC adds (and now and then drops) subtitles all
-  // day, the library is only tidied by the daily refresh: in between, the two disagree a little, and that's expected —
+  // day, the library is only tidied by the daily refresh: in between, the two disagree a little, and that's expected:
   // it must not stop a deploy. So the count is only compared while the subtitles are older than the last refresh.
   const subsChangedSince = Date.parse(realSubs.updated || 0) > Date.parse(realLib.updated || 0);
   if (!subsChangedSince) assert.equal(again.videos.length, realLib.videos.length, 'run: node tools/refresh-youtube.mjs --offline');

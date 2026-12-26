@@ -60,7 +60,7 @@ for (const k of Object.keys(db.items)) if (!jobs.has(k)) delete db.items[k];
 console.log(`${jobs.size} clips needed, ${todo.length} to render.`);
 
 if (todo.length) {
-  if (!existsSync(PY)) { console.error('Missing .venv — run: npm run setup'); process.exit(1); }
+  if (!existsSync(PY)) { console.error('Missing .venv; run: npm run setup'); process.exit(1); }
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'shuashua-tts-'));
   const jobsFile = path.join(tmp, 'jobs.json');
   const resultsFile = path.join(tmp, 'results.jsonl');

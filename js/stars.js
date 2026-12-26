@@ -1,7 +1,7 @@
 // ⭐ Starred words: the ones you've marked as important to you. They stand out wherever they appear (a gold star
-// in subtitles), come first — and more often — in your reviews, have their own list in Words, and come back in
-// "⭐ a word you starred" cards. A star also keeps where you starred it — the video, the subtitle line and when it's
-// said (or the lesson line) — so the word comes back with its scene. DOM-free (tested in Node).
+// in subtitles), come first (and more often) in your reviews, have their own list in Words, and come back in
+// "⭐ a word you starred" cards. A star also keeps where you starred it (the video, the subtitle line and when it's
+// said, or the lesson line), so the word comes back with its scene. DOM-free (tested in Node).
 //
 // state.starred: zh → { t: starred at, last: last starred or moment added, py, g (gloss), seen?: last shown in a card,
 //                       ok?/miss?: answers in those cards, m: [moment, …] newest first }
@@ -47,7 +47,7 @@ export const starredCount = (state) => Object.keys(state.starred || {}).length;
 export const hasMoment = (state, zh, m) => Boolean(isStarred(state, zh) && m && state.starred[zh].m.some((x) => sameMoment(x, m)));
 
 /**
- * Star a word — with the moment you're in, if there is one. Starring it again somewhere else keeps that moment too.
+ * Star a word, with the moment you're in if there is one. Starring it again somewhere else keeps that moment too.
  * → { added: a new moment was kept, first: the word wasn't starred before }
  */
 export function star(state, zh, { py = '', gloss = '', moment = null } = {}, now = Date.now()) {
@@ -112,7 +112,7 @@ export function noteStarSeen(state, zh, correct = null, now = Date.now()) {
   if (correct === false) e.miss = (e.miss || 0) + 1;
 }
 
-/** 0:42 / 1:03:05 — where in the video a moment is. */
+/** Where in the video a moment is, like 0:42 or 1:03:05. */
 export function clockTime(s) {
   const t = Math.max(0, Math.floor(Number(s) || 0));
   const hh = Math.floor(t / 3600);

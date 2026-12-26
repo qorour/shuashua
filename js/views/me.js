@@ -72,7 +72,7 @@ export function renderMe(app, root) {
     return h('section.panel', h('h2', 'Your skills'),
       h('p.muted.small', `Estimated level: HSK ${st.profile.level.toFixed(1)}. Drills pick sentences, speed and distractors to keep you around 80–85% right, and your weakest skill shows up more often.`),
       h('div.topic-bars', rows),
-      w ? h('p.small', `🎯 Focus right now: ${SKILLS[w.skill].emoji} ${SKILLS[w.skill].en.toLowerCase()} (${Math.round(w.acc * 100)}%) — you'll see more of it in the feed.`)
+      w ? h('p.small', `🎯 Focus right now: ${SKILLS[w.skill].emoji} ${SKILLS[w.skill].en.toLowerCase()} (${Math.round(w.acc * 100)}%). You'll see more of it in the feed.`)
         : h('p.muted.small', Object.keys(SKILLS).some((k) => answers(st, k) >= 1) ? 'Lower bars get a little more practice in the feed. A clear focus shows here once a few skills have 4+ answers.' : 'Answer a few drills and this fills in.'));
   }
 

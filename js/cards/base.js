@@ -20,10 +20,10 @@ export const TYPE_LABEL = {
   reel: '🎞️ 配音 Reel', listen: '🎧 听力 Listening', speed: '⚡ Speed round', measure: '📏 量词 Measure word', supply: '🎬 Videos', starred: '⭐ Starred word',
 };
 
-/** What a screen reader says for a card: "Video: Angry Birds in Real Life — MrBeast", "Quiz", "Story: Grandma's video call". */
+/** What a screen reader says for a card: "Video: Angry Birds in Real Life, by MrBeast", "Quiz", "Story: Grandma's video call". */
 const plain = (x) => String(x || '').replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').trim();
 export function cardLabel(spec, label) {
-  if (spec.video) return `Video: ${spec.video.title || ''}${spec.video.channel?.name ? ` — ${spec.video.channel.name}` : ''}`;
+  if (spec.video) return `Video: ${spec.video.title || ''}${spec.video.channel?.name ? `, by ${spec.video.channel.name}` : ''}`;
   const kind = plain(label || TYPE_LABEL[spec.item?.kind] || TYPE_LABEL[spec.type]) || 'Card';
   const title = plain(spec.item?.en);
   return title ? `${kind}: ${title}` : kind;
@@ -150,7 +150,7 @@ export function moreMenu(app, card) {
   if (lines.length) list.append(h('button.menu-item', { onclick: async () => { close(); try { await navigator.clipboard.writeText(lines.map((l) => l.zh).join('\n')); toast('Chinese text copied'); } catch { toast('Copy blocked by the browser'); } } }, '📋 Copy Chinese text'));
   if (spec.video) list.append(h('a.menu-item', { href: watchUrl(spec.video), target: '_blank', rel: 'noopener', onclick: close }, spec.video.platform === 'ig' ? '↗️ Open on Instagram' : '↗️ Open on YouTube'));
   for (const t of topics.slice(0, 2)) {
-    list.append(h('button.menu-item', { onclick: () => { card.signals.notInterested = true; close(); toast(`Got it — less ${TOPICS[t]?.en || t}`); app.feed?.next(); } }, `🙈 Less ${TOPICS[t]?.emoji || ''} ${TOPICS[t]?.en || t}`));
+    list.append(h('button.menu-item', { onclick: () => { card.signals.notInterested = true; close(); toast(`Got it, less ${TOPICS[t]?.en || t}`); app.feed?.next(); } }, `🙈 Less ${TOPICS[t]?.emoji || ''} ${TOPICS[t]?.en || t}`));
   }
   if (spec.video) list.append(h('button.menu-item', { onclick: () => { app.state.profile.channelAffinity[spec.video.ch] = -1; card.signals.notInterested = true; app.store.saveSoon(); close(); toast('Channel muted'); app.feed?.next(); } }, `🔇 Fewer videos from ${spec.video.channel?.name || 'this channel'}`));
   list.append(h('button.menu-item', { onclick: () => { close(); app.feed?.next(); } }, '⏭️ Skip'));

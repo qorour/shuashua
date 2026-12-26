@@ -86,7 +86,7 @@ export function clipCard(app, spec) {
     onNoVoice: () => {
       showAll();
       notice.hidden = false;
-      notice.replaceChildren(h('span', '🔇 No Chinese voice on this device — reading mode. '), h('a', { href: '#/settings' }, 'How to add one'));
+      notice.replaceChildren(h('span', '🔇 No Chinese voice on this device: reading mode. '), h('a', { href: '#/settings' }, 'How to add one'));
       card.signals.completed = true;
     },
   });

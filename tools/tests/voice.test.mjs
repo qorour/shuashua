@@ -1,5 +1,5 @@
 // Tests for word meanings and word sounds: the full dictionary (tools/build-dict.mjs → data/cedict, read by
-// js/cedict.js), recordings the PC makes on demand (tools/say.mjs), and the speech fallbacks in js/tts.js —
+// js/cedict.js), recordings the PC makes on demand (tools/say.mjs), and the speech fallbacks in js/tts.js,
 // which must never reach for a robotic system voice. Nothing here goes online: CC-CEDICT is a few sample lines
 // and edge-tts is tools/tests/fake-edge-tts.mjs. Run: npm test
 import test, { after } from 'node:test';
@@ -311,7 +311,7 @@ async function makeTTS(voices, files = {}) {
   return { tts, spoken };
 }
 
-test('speech: a word with no recording is never said by a robotic voice — the answer is "none"', async () => {
+test('speech: a word with no recording is never said by a robotic voice: the answer is "none"', async () => {
   const { tts, spoken } = await makeTTS([ESPEAK]);
   assert.equal(tts.roboticOnly, true);
   assert.equal(tts.hasVoice, false, 'eSpeak doesn\'t count as a voice');
@@ -329,7 +329,7 @@ test('speech: a word with no recording is never said by a robotic voice — the 
   assert.deepEqual(spoken.map((s) => s.voice), [ESPEAK.name]);
 });
 
-test('speech: Chrome on Linux — eSpeak\'s voices don\'t say "eSpeak" in their names, and are still never used', async () => {
+test('speech: Chrome on Linux, eSpeak\'s voices don\'t say "eSpeak" in their names, and are still never used', async () => {
   const ua = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36' }, configurable: true, writable: true });
   try {

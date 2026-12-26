@@ -64,7 +64,7 @@ export function parseBlock(src) {
     });
 }
 
-/** Unparsed Han characters (outside brackets) — used by the validator. */
+/** Unparsed Han characters (outside brackets), used by the validator. */
 export function strayHan(src) {
   const stripped = src.replace(TOKEN_RE, '');
   return stripped.match(HAN_ALL_RE) || [];

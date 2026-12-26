@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Finds openly licensed video footage (Wikimedia Commons) for the 配音 voiceover reels:
-// real clips — cats, dunks, rocket launches, noodles — narrated in simple Chinese with
+// real clips (cats, dunks, rocket launches, noodles) narrated in simple Chinese with
 // karaoke hanzi + pinyin. Videos are hot-linked as Commons transcodes with attribution.
 //
 //   node tools/fetch-videos.mjs           # only fills in what's missing or changed

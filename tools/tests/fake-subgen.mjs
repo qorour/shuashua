@@ -42,7 +42,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   say({ id: job.id, event: 'step', step: 'listen' });
   await wait(ms / 2);
   if (hit('FAKE_NOSPEECH', job.id)) { say({ id: job.id, ok: false, error: 'no-speech', detail: '0.0 s of speech' }); continue; }
-  if (hit('FAKE_LANGUAGE', job.id)) { say({ id: job.id, ok: false, error: 'language', detail: 'Cantonese (80%) — only Mandarin is supported' }); continue; }
+  if (hit('FAKE_LANGUAGE', job.id)) { say({ id: job.id, ok: false, error: 'language', detail: 'Cantonese (80%); only Mandarin is supported' }); continue; }
   if (hit('FAKE_FAIL', job.id)) { say({ id: job.id, ok: false, error: 'failed', detail: 'something broke inside the generator' }); continue; }
   say({ id: job.id, event: 'step', step: 'translate' });
   await wait(ms / 2);

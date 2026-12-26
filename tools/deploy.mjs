@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Put ShuaShua online (free, GitHub Pages) so your phone can use it anywhere — no shared Wi-Fi.
+// Put ShuaShua online (free, GitHub Pages) so your phone can use it anywhere: no shared Wi-Fi.
 //   npm run deploy            first time: walks you through it (about 3 minutes); later: sends your changes
 // What it does: makes this folder a git repo, connects it to a GitHub repo you create (or creates it
 // with the GitHub CLI if you have `gh`), helps you save a GitHub sign-in (so `npm run dev` can send new
@@ -41,7 +41,7 @@ export function terminalAsk() {
   const ask = async (q) => {
     process.stdout.write(`  ${q}`);
     const r = await lines.next();
-    if (r.done) throw new Error('no answer — stopping; run npm run deploy again when ready');
+    if (r.done) throw new Error('no answer, stopping; run npm run deploy again when ready');
     return r.value.trim();
   };
   ask.close = () => rl.close();
@@ -146,7 +146,7 @@ async function setUpSignIn({ say, ask, git, gh, keychain, owner, name }) {
       return 'store';
     }
   }
-  say('OK — nothing will be saved. This upload asks once; but `npm run dev` can\'t send subtitles by itself until a sign-in is');
+  say('OK, nothing will be saved. This upload asks once; but `npm run dev` can\'t send subtitles by itself until a sign-in is');
   say('saved: run npm run deploy again whenever you want to set that up.');
   return 'none';
 }
@@ -200,7 +200,7 @@ export async function deploy({
       }
       if (g.signedIn && yes(await ask('Create a public GitHub repo called "shuashua" with the GitHub CLI? [Y/n] '))) {
         const name = (await ask('Repo name [shuashua]: ')) || 'shuashua';
-        if (!ghRun(['repo', 'create', name, '--public', '--source', root, '--remote', 'origin', '--description', '刷刷 ShuaShua — doomscroll your way to Mandarin'], true)) return fail('the GitHub CLI couldn\'t create the repo');
+        if (!ghRun(['repo', 'create', name, '--public', '--source', root, '--remote', 'origin', '--description', '刷刷 ShuaShua: scroll your way to Mandarin fluency'], true)) return fail('the GitHub CLI couldn\'t create the repo');
       } else {
         say('1. Open https://github.com/new (sign in if asked).');
         say('2. Repository name: shuashua · choose Public (free GitHub Pages needs it) · leave "Add a README" unticked · Create repository.');
@@ -288,7 +288,7 @@ export async function deploy({
     say('');
     say('✓ done.');
     if (!pagesOn && firstPublish) {
-      // The build started the moment the files arrived — before Pages was switched on — so it may fail at "configure-pages". Start it again afterwards.
+      // The build started the moment the files arrived (before Pages was switched on) so it may fail at "configure-pages". Start it again afterwards.
       say(`One last click (first time only): ${pagesUrl} → "Build and deployment" → Source: GitHub Actions.`);
       await ask('Press Enter once the Source says GitHub Actions (then I start the site build again): ');
       for (let i = 0; i < 3 && (await pagesCheck(owner, name)) === false; i++) {

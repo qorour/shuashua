@@ -1,4 +1,4 @@
-/* 刷刷 ShuaShua — immersive dark-first feed, light theme supported. */
+/* 刷刷 ShuaShua: immersive dark-first feed, light theme supported. */
 :root {
   --bg: #0b0c10;
   --bg-2: #12141a;
@@ -188,7 +188,7 @@ code { font-size: 0.85em; background: var(--chip); padding: 1px 5px; border-radi
 .w.new { box-shadow: inset 0 -2px 0 rgba(96, 165, 250, 0.65); }
 .w.learning { box-shadow: inset 0 -2px 0 rgba(245, 158, 11, 0.8); }
 .w.focus { background: rgba(255, 176, 32, 0.22); }
-/* ⭐ starred words: gold, with a small star — the same everywhere (subtitles, lessons, examples) */
+/* ⭐ starred words: gold, with a small star, the same everywhere (subtitles, lessons, examples) */
 .w.starred { background: rgba(250, 204, 21, 0.14); box-shadow: inset 0 -2px 0 rgba(250, 204, 21, 0.95); }
 /* (::after is the word's enlarged tap area, so the star uses ::before) */
 .w.starred::before { content: '★'; position: absolute; right: -0.3em; bottom: 0.1em; font-size: 0.42em; line-height: 1; color: #facc15; text-shadow: 0 0 3px rgba(0, 0, 0, 0.7); pointer-events: none; }
@@ -274,7 +274,7 @@ code { font-size: 0.85em; background: var(--chip); padding: 1px 5px; border-radi
 .hz-plus { font-size: 22px; color: var(--muted); }
 .hz-story { margin: 0; font-size: 15px; }
 
-/* video: TikTok-style — full bleed on phones, swipe anywhere, tap to pause (more below) */
+/* video: TikTok-style, full bleed on phones, swipe anywhere, tap to pause (more below) */
 .card.type-video { padding: calc(env(safe-area-inset-top) + 50px) 0 calc(var(--nav-h) + env(safe-area-inset-bottom) + 4px); background: #000;
   color-scheme: dark; --text: #f3f4f7; --muted: #c3c7cf; --glass: rgba(10, 11, 15, 0.55); --chip: rgba(255, 255, 255, 0.14); --line: rgba(255, 255, 255, 0.14); color: var(--text); }
 .type-video .card-bg { background: #000; overflow: hidden; }
@@ -514,7 +514,7 @@ input[type="range"] { accent-color: var(--accent); width: 160px; }
 .type-video .rail-txt { background: rgba(0, 0, 0, 0.32); border-color: transparent; color: #fff; }
 .rail-btn.en-toggle:not(.on) .rail-txt { text-decoration: line-through; opacity: 0.75; }
 .rail-btn.en-toggle.on .rail-txt { background: rgba(255, 255, 255, 0.22); }
-/* "ShuaShua was updated — tap to load the new version" */
+/* "ShuaShua was updated. Tap to load the new version" */
 .update-note { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; max-width: calc(100% - 32px); min-height: 44px; padding: 10px 16px; border: 0; border-radius: 99px; background: var(--accent); color: #fff; font: 600 14px var(--ui); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); cursor: pointer; }
 /* ⭐ star button and "where you starred it" in the word sheet */
 .ws-star { font-size: 22px; line-height: 1; color: var(--muted); }

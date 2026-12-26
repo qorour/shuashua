@@ -1,5 +1,5 @@
 // Pinyin helpers: tone parsing, validation, numbered→marked conversion, comparison.
-// Pure functions, no DOM — also imported by tools/validate-content.mjs under Node.
+// Pure functions, no DOM: also imported by tools/validate-content.mjs under Node.
 
 const MARKS = { a: 'āáǎà', e: 'ēéěè', i: 'īíǐì', o: 'ōóǒò', u: 'ūúǔù', ü: 'ǖǘǚǜ' };
 const MARKED = {};

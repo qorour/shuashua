@@ -1,4 +1,4 @@
-// Pitch (tone) tracking for the speaking panel — runs fully on-device. Pure functions so they
+// Pitch (tone) tracking for the speaking panel: runs fully on-device. Pure functions so they
 // can be unit-tested with synthetic audio.
 
 /** Fundamental frequency of one frame via normalized autocorrelation. 0 = unvoiced/silence. */

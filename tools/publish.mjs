@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Send new subtitles to your GitHub repo, so the deployed site — the one on your phone — gets them a
-// minute later. Only data made on this PC is committed — the subtitle files (data/subs), plus the full
+// Send new subtitles to your GitHub repo, so the deployed site (the one on your phone) gets them a
+// minute later. Only data made on this PC is committed: the subtitle files (data/subs), plus the full
 // dictionary (data/cedict) and word recordings (data/audio-more.json, audio/x) once they exist: your code changes are left alone
 // (use `npm run deploy` for those) and data/youtube.json belongs to the daily GitHub job, which is the
 // only thing that writes it (so the two can never clash).
@@ -22,7 +22,7 @@ import { ROOT } from './subs-core.mjs';
 export const SUBS = 'data/subs';
 /**
  * Also made on this PC and sent along: the full dictionary (tools/build-dict.mjs) and recordings of words made
- * on demand (tools/say.mjs). Like the subtitles, they're data the phone needs — never code.
+ * on demand (tools/say.mjs). Like the subtitles, they're data the phone needs: never code.
  */
 export const EXTRA = ['data/cedict', 'data/audio-more.json', 'audio/x'];
 export const LIBRARY_FILE = 'data/youtube.json'; // written by the daily GitHub job (npm run refresh makes a local-only copy)
@@ -105,7 +105,7 @@ export async function gitInfo({ root = ROOT, git = quietGit(root) } = {}) {
 
 /**
  * What kind of trouble did git report? → 'workflow' | 'network' | 'notfound' | 'auth' | 'rejected' | 'other'
- * (A plain "Permission denied" — a locked .git/index.lock, files owned by root after a `sudo git` — is a problem
+ * (A plain "Permission denied", such as a locked .git/index.lock or files owned by root after a `sudo git`, is a problem
  * on this PC, not a sign-in problem, so it stays 'other' and git's own line is shown.)
  */
 export function classifyGitError(text) {
@@ -121,11 +121,11 @@ export function classifyGitError(text) {
 /** One plain-English line for each kind of failure (used by the dev server's Settings page and the CLI). */
 export function plainFailure(kind, out = '') {
   switch (kind) {
-    case 'auth': return 'GitHub needs a saved sign-in before it takes subtitles — run `npm run deploy` once in a terminal (it explains the options and git remembers your choice)';
-    case 'workflow': return 'GitHub refused the site\'s build file: the sign-in token needs the "Workflows" permission — run `npm run deploy` to set up a new one';
-    case 'notfound': return 'GitHub can\'t find the repo, or this sign-in has no access to it — check the address with `git remote -v`';
-    case 'network': return `couldn't reach GitHub (${last(out) || 'network trouble'}) — it will try again`;
-    case 'rejected': return 'GitHub got newer changes while sending — it will try again';
+    case 'auth': return 'GitHub needs a saved sign-in before it takes subtitles: run `npm run deploy` once in a terminal (it explains the options and git remembers your choice)';
+    case 'workflow': return 'GitHub refused the site\'s build file: the sign-in token needs the "Workflows" permission; run `npm run deploy` to set up a new one';
+    case 'notfound': return 'GitHub can\'t find the repo, or this sign-in has no access to it; check the address with `git remote -v`';
+    case 'network': return `couldn't reach GitHub (${last(out) || 'network trouble'}); it will try again`;
+    case 'rejected': return 'GitHub got newer changes while sending; it will try again';
     default: return `git said: ${last(out) || 'something went wrong'}`;
   }
 }
@@ -185,11 +185,11 @@ export function deployBranches(root = ROOT) {
 export function wrongBranch(root, branch) {
   const want = deployBranches(root);
   if (want.some((b) => b === branch || b.includes('*'))) return null; // a pattern like release/*: can't tell, so don't block
-  return `this folder is on the branch "${branch}", but the site is only built from ${want.map((b) => `"${b}"`).join(' or ')} — switch with \`git switch ${want[0]}\` (or rename this branch with \`git branch -M ${want[0]}\`)`;
+  return `this folder is on the branch "${branch}", but the site is only built from ${want.map((b) => `"${b}"`).join(' or ')}; switch with \`git switch ${want[0]}\` (or rename this branch with \`git branch -M ${want[0]}\`)`;
 }
 
 /**
- * Is git in the middle of something of yours — a rebase, merge, cherry-pick or revert that stopped half-way —
+ * Is git in the middle of something of yours (a rebase, merge, cherry-pick or revert that stopped half-way)
  * or sitting on no branch at all (a "detached HEAD")? Adding files or rebasing then would mix our work into
  * yours (or throw yours away), so callers must stop. → a plain reason, or null when it is safe.
  */
@@ -197,9 +197,9 @@ export async function busyReason(git, root) {
   const states = [['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['MERGE_HEAD', 'merge'], ['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert']];
   for (const [file, what] of states) {
     const p = (await git(['rev-parse', '--git-path', file], 10000)).out.trim();
-    if (p && existsSync(path.resolve(root, p))) return `git is in the middle of a ${what} here — finish it (\`git ${what} --continue\`) or cancel it (\`git ${what} --abort\`) first`;
+    if (p && existsSync(path.resolve(root, p))) return `git is in the middle of a ${what} here; finish it (\`git ${what} --continue\`) or cancel it (\`git ${what} --abort\`) first`;
   }
-  if ((await git(['symbolic-ref', '-q', 'HEAD'], 10000)).code !== 0) return 'git isn\'t on a branch here (a "detached HEAD") — switch back with `git switch main` first';
+  if ((await git(['symbolic-ref', '-q', 'HEAD'], 10000)).code !== 0) return 'git isn\'t on a branch here (a "detached HEAD"); switch back with `git switch main` first';
   return null;
 }
 
@@ -290,12 +290,12 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 async function sendSubtitles({ message = null, root = ROOT, lookup } = {}) {
   const git = quietGit(root);
   const info = await gitInfo({ root, git });
-  if (!info.repo) return { ok: false, detail: 'not set up yet — run: npm run deploy' };
-  if (!info.remote) return { ok: false, detail: 'no GitHub repo connected yet — run: npm run deploy' };
-  if ((await git(['rev-parse', '--verify', '-q', 'HEAD'], 10000)).code !== 0) return { ok: false, detail: 'nothing is on GitHub yet — run: npm run deploy first' };
+  if (!info.repo) return { ok: false, detail: 'not set up yet; run: npm run deploy' };
+  if (!info.remote) return { ok: false, detail: 'no GitHub repo connected yet; run: npm run deploy' };
+  if ((await git(['rev-parse', '--verify', '-q', 'HEAD'], 10000)).code !== 0) return { ok: false, detail: 'nothing is on GitHub yet; run: npm run deploy first' };
   // Look before touching anything: this runs by itself, so it must not stage files into, rebase over or push out
   // work you left half-done, or send subtitles to a branch the site isn't built from. They wait here and go out later.
-  const later = ' — new subtitles are kept here and go out once that is sorted';
+  const later = '; new subtitles are kept here and go out once that is sorted';
   const busy = await busyReason(git, root);
   if (busy) return { ok: false, kind: 'busy', detail: `${busy}${later}`, site: info.site };
   const off = wrongBranch(root, info.branch);
@@ -303,7 +303,7 @@ async function sendSubtitles({ message = null, root = ROOT, lookup } = {}) {
   // Never push a broken subtitle record: the same check CI runs (library part only, fast). Only problems in
   // data/subs stop the send; a youtube.json problem is the daily job's and sending subtitles can't fix it.
   const bad = await badSubtitles(root);
-  if (bad) return { ok: false, kind: 'invalid', detail: `a subtitle file failed the check (${bad}) — run: npm run validate`, site: info.site };
+  if (bad) return { ok: false, kind: 'invalid', detail: `a subtitle file failed the check (${bad}); run: npm run validate`, site: info.site };
   await ensureNoreplyIdentity(git, info, lookup);
   // Subtitle files, plus the dictionary and word recordings once they exist (git refuses a path that isn't there at
   // all). Nothing else: data/youtube.json is the daily job's and code goes out with `npm run deploy`. A *.tmp or
@@ -336,7 +336,7 @@ async function sendSubtitles({ message = null, root = ROOT, lookup } = {}) {
     : committed
     ? `sent ${plural(files, 'subtitle file')}${waiting > 1 ? ` and ${plural(waiting - 1, 'earlier commit')}` : ''}`
     : `sent ${waiting === null ? 'the commits that were waiting' : plural(waiting, 'waiting commit')}`;
-  return { ok: true, files, detail: `${sent} — your phone gets them in a minute or two${note}`, site: info.site };
+  return { ok: true, files, detail: `${sent}; your phone gets them in a minute or two${note}`, site: info.site };
 }
 
 // One send at a time: two git commands in the same folder at once would trip over each other's lock file.
@@ -358,8 +358,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(`  ${r.ok ? '✓' : '✗'} ${r.detail}${r.site ? `\n    ${r.site}` : ''}`);
   if (r.kind === 'auth') {
     console.log('\n    Why: GitHub no longer takes passwords, and this PC has no saved sign-in for it, so nothing can be sent');
-    console.log('    without asking you — and this tool never asks (the dev server runs it with nobody at the keyboard).');
-    console.log('    Fix, once: npm run deploy — pick the GitHub CLI (browser sign-in) or an access token that git remembers.');
+    console.log('    without asking you, and this tool never asks (the dev server runs it with nobody at the keyboard).');
+    console.log('    Fix, once: npm run deploy, then pick the GitHub CLI (browser sign-in) or an access token that git remembers.');
     console.log('    Your subtitles are safe: they are saved here and go out as soon as the sign-in works.');
   }
   process.exit(r.ok ? 0 : 1);

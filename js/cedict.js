@@ -3,7 +3,7 @@
 // tools/build-dict.mjs). A file is only loaded when you tap a word that lives in it, then kept.
 // DOM-free: the builder shares SHARDS and shardOf with the app.
 //
-// CC-CEDICT © MDBG and contributors, CC BY-SA 4.0 — https://cc-cedict.org/wiki/
+// CC-CEDICT © MDBG and contributors, CC BY-SA 4.0: https://cc-cedict.org/wiki/
 import { joinSyllables, stripTones } from './pinyin.js';
 
 export const SHARDS = 64;
@@ -28,7 +28,7 @@ const toEntry = (zh, [p, g, name]) => {
   return { zh, p, syl, py: joinSyllables(syl), g, name: Boolean(name) };
 };
 
-/** Every reading of a word: [{ zh, p, syl, py, g, name }] — common readings first, names last. [] if it isn't there. */
+/** Every reading of a word: [{ zh, p, syl, py, g, name }], common readings first, names last. [] if it isn't there. */
 export async function cedict(zh) {
   if (!zh) return [];
   const d = await shard(shardOf(zh));

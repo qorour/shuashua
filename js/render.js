@@ -55,7 +55,7 @@ export function renderLine(tokens, app, { big = false, cls = '', forcePinyin = f
 
 /** Plain (non-interactive) pinyin string for a token line, e.g. for the English/pinyin row. */
 export function pinyinText(tokens) {
-  return tokens.map((t) => (t.t === 'w' ? t.py.join('') : t.text.replace(/[，。！？、：；“”《》（）…—]/g, (m) => ({ '，': ',', '。': '.', '！': '!', '？': '?', '、': ',', '：': ':', '；': ';', '“': '"', '”': '"', '《': '«', '》': '»', '（': '(', '）': ')', '…': '…', '—': '—' }[m])))).join(' ').replace(/\s+([,.!?:;»)])/g, '$1');
+  return tokens.map((t) => (t.t === 'w' ? t.py.join('') : t.text.replace(/[，。！？、：；“”《》（）…\u2014]/g, (m) => ({ '，': ',', '。': '.', '！': '!', '？': '?', '、': ',', '：': ':', '；': ';', '“': '"', '”': '"', '《': '«', '》': '»', '（': '(', '）': ')', '…': '…', '\u2014': '-' }[m])))).join(' ').replace(/\s+([,.!?:;»)])/g, '$1');
 }
 
 /** Big tone-colored word (word sheet, flashcards). */

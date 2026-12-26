@@ -1,4 +1,4 @@
-// "⭐ A word you starred": the line where you starred it, with that word blanked out — pick it from four (other
+// "⭐ A word you starred": the line where you starred it, with that word blanked out: pick it from four (other
 // starred words among them, so the ones that matter to you get told apart). Then the word fills in, is said, and
 // you can watch the moment again. Answers count as reviews for words you're learning (see js/stars.js).
 import { h, icon } from '../ui.js';

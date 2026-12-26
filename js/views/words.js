@@ -58,7 +58,7 @@ export function renderWords(app, root) {
     if (!rows.length) {
       list.append(h('div.empty-star',
         h('p', query ? 'No starred words match.' : 'No starred words yet.'),
-        query ? null : h('p.muted', 'Tap ☆ in a word\'s pop-up, or press and hold a word in a video\'s subtitles. Starred words get a gold star wherever they show up and come first — and more often — in your reviews.')));
+        query ? null : h('p.muted', 'Tap ☆ in a word\'s pop-up, or press and hold a word in a video\'s subtitles. Starred words get a gold star wherever they show up and come first (and more often) in your reviews.')));
     }
     chips.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.f === filter));
   };
@@ -90,7 +90,7 @@ export function renderWords(app, root) {
         h('span.chip', { class: `st-${s}` }, STATUS[s]));
     }));
     if (rows.length > limit) list.append(h('button.btn.ghost.more', { onclick: () => { limit += 200; draw(); } }, `Show more (${rows.length - limit})`));
-    if (!rows.length) list.append(h('p.muted.empty', query ? 'No matches.' : 'Nothing here yet — keep scrolling!'));
+    if (!rows.length) list.append(h('p.muted.empty', query ? 'No matches.' : 'Nothing here yet. Keep scrolling!'));
     chips.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.f === filter));
   };
 

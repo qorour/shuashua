@@ -1,5 +1,5 @@
 // Automatic subtitles for `npm run dev`: ShuaShua makes them itself, in the background, while the
-// server runs — one video at a time (download the audio → speech recognition → translation →
+// server runs: one video at a time (download the audio → speech recognition → translation →
 // tap-able hanzi + pinyin). The feed only shows videos whose subtitles are ready, so:
 //  • the app tells the server which videos it would most like to show you next ("wanted"), plus the
 //    videos you added yourself; those go first. The latest list is kept in .cache/wishlist.json, so
@@ -59,13 +59,13 @@ export async function createSubsService({
   publishing = publishing && realDir; // only the real data/subs is ever sent to GitHub
   const gen = new Generator({ cmd: genCmd, log, warmUp, warn: (line) => appendLog([`generator: ${line}`], logFile) });
   const genOk = await gen.available();
-  let off = !version ? 'yt-dlp not found — run: npm run setup'
-    : !pinyinLib ? 'pinyin library missing — run: npm install'
-      : !genOk ? 'speech recognition isn\'t installed yet — run: npm run setup' : null;
+  let off = !version ? 'yt-dlp not found; run: npm run setup'
+    : !pinyinLib ? 'pinyin library missing; run: npm install'
+      : !genOk ? 'speech recognition isn\'t installed yet; run: npm run setup' : null;
   if (!off) { // one subtitle maker at a time: a second one would load the models and download everything twice
     const claim = await store.claimWorker();
     if (!claim.ok) {
-      off = `another ShuaShua is already making subtitles${claim.pid ? ` (process ${claim.pid})` : ''} — use that one, or stop it first`;
+      off = `another ShuaShua is already making subtitles${claim.pid ? ` (process ${claim.pid})` : ''}; use that one, or stop it first`;
       store.readOnly = true; // only the maker writes the index: our picture of the folder may be stale, and saving it could undo the maker's work
     }
   }
@@ -108,7 +108,7 @@ export async function createSubsService({
   const saveWishes = () => { writing = writing.then(() => writeJson(WISHES, wishes)).catch(() => {}); return writing; };
 
   // ── queue ──
-  const queue = []; // { id, prio, waiters: [resolve] } — higher prio first (1.5 = videos you added, 1 = wishes, 2 = asked for now), then first come
+  const queue = []; // { id, prio, waiters: [resolve] }, higher prio first (1.5 = videos you added, 1 = wishes, 2 = asked for now), then first come
   const failed = new Map(); // id → time it failed (not retried for 6 h)
   let wake = null;
   let poked = false; // new work arrived while the worker wasn't waiting yet: don't nap
@@ -147,7 +147,7 @@ export async function createSubsService({
 
   /**
    * The app's wish list: these videos next (a fresh list replaces the old wishes). opts: { level,
-   * custom: [{ id, title, short }] — videos you added in ＋ Add, which may not be in the library }.
+   * custom: [{ id, title, short }], videos you added in ＋ Add, which may not be in the library }.
    * The list is kept on disk so it still guides the work with no browser open.
    */
   function want(ids = [], opts = {}) {
@@ -180,7 +180,7 @@ export async function createSubsService({
     // The daily budget covers everything, queued requests included. What's waiting stays for tomorrow.
     if (overBudget()) {
       for (const q of queue) for (const w of q.waiters.splice(0)) w({ status: 'budget' });
-      if (!budgetNoted) { budgetNoted = true; log(`today's limit of ${perDay} videos is reached — waiting for tomorrow.`); }
+      if (!budgetNoted) { budgetNoted = true; log(`today's limit of ${perDay} videos is reached; waiting for tomorrow.`); }
       return null;
     }
     budgetNoted = false;
@@ -226,7 +226,7 @@ export async function createSubsService({
   const pauseFor = (why) => {
     const ms = Math.min(PAUSE_MS * 2 ** strikes++, 2 * 3600e3);
     pausedUntil = Date.now() + ms;
-    log(`${why} — pausing ${Math.round(ms / 60e3)} min.`);
+    log(`${why}: pausing ${Math.round(ms / 60e3)} min.`);
   };
 
   /** One round of the worker: pick a video, make its subtitles, remember what happened. */
@@ -253,7 +253,7 @@ export async function createSubsService({
     if (r.status === 'ok') {
       totals.made++; strikes = 0; streak = 0; lastError = null; sinceAutoPublish++;
       const secs = (Date.now() - t0) / 1000; if (secs < 1800) { times.push(secs); if (times.length > 20) times.shift(); } // a sleeping laptop would count its nap as work
-      log(`✓ ${v.t.slice(0, 60)} (${Math.round((Date.now() - t0) / 1000)} s${store.index.videos[v.id]?.win ? ', best bit' : ''}) — ${store.count()} videos ready`);
+      log(`✓ ${v.t.slice(0, 60)} (${Math.round((Date.now() - t0) / 1000)} s${store.index.videos[v.id]?.win ? ', best bit' : ''}): ${store.count()} videos ready`);
     } else if (r.status === 'none' || r.status === 'gone') {
       await recordOutcome(store, v, r); // a download that worked, so YouTube isn't the problem
       totals.none++; strikes = 0; streak = 0;
@@ -261,10 +261,10 @@ export async function createSubsService({
       totals.failed++;
       if (r.status === 'failed') failed.set(v.id, Date.now()); // not the video's fault when YouTube said slow down: retried after the pause
       lastError = `${v.id}: ${r.detail || r.status}`;
-      appendLog([`${r.status} ${v.id} ${v.t.slice(0, 60)} — ${r.detail || ''}`, ...String(r.log || '').split('\n').filter((l) => /ERROR|WARNING|HTTP Error|Sign in/i.test(l)).slice(-8).map((l) => `  ${l.slice(0, 300)}`)], logFile);
+      appendLog([`${r.status} ${v.id} ${v.t.slice(0, 60)}: ${r.detail || ''}`, ...String(r.log || '').split('\n').filter((l) => /ERROR|WARNING|HTTP Error|Sign in/i.test(l)).slice(-8).map((l) => `  ${l.slice(0, 300)}`)], logFile);
       if (r.status === 'limited') pauseFor('YouTube is rate-limiting downloads');
       else if (r.status === 'bot') pauseFor('YouTube asked for a bot check (if it keeps happening: npm run setup -- --update)');
-      else if (++streak >= 3) { streak = 0; pauseFor('3 videos in a row failed (see .cache/subs.log) — something is wrong, not just one video'); }
+      else if (++streak >= 3) { streak = 0; pauseFor('3 videos in a row failed (see .cache/subs.log); something is wrong, not just one video'); }
     }
     saveSoon();
     for (const w of waiters) w(r.status === 'ok' ? { status: 'ok', rec: r.rec } : { status: r.status === 'gone' ? 'none' : r.status });
@@ -277,7 +277,7 @@ export async function createSubsService({
     while (!stopped) {
       try { await step(); } catch (err) { // never let one bad moment end the server (a full disk, a file read mid-write, git hiccups)
         current = null;
-        log(`something went wrong (${err.message}) — carrying on in a few seconds`);
+        log(`something went wrong (${err.message}); carrying on in a few seconds`);
         appendLog([`worker error: ${err.stack || err.message}`], logFile);
         await sleep(5000);
       }
@@ -288,16 +288,16 @@ export async function createSubsService({
   async function maybeUpdate() {
     const d = versionDate(version);
     if (!autoUpdate || !d || Date.now() - d.getTime() < 30 * 864e5) return;
-    log(`yt-dlp ${version} is over a month old — updating in the background…`);
+    log(`yt-dlp ${version} is over a month old; updating in the background…`);
     await new Promise((resolve) => { const p = spawn(sibling(bin, 'pip'), ['install', '-q', '-U', 'yt-dlp[default,curl-cffi]'], { stdio: 'ignore' }); p.on('close', resolve); p.on('error', resolve); });
     const nv = await ytdlpVersion(bin);
     if (nv && nv !== version) { log(`yt-dlp updated to ${nv}.`); version = nv; }
   }
 
-  if (off) log(`off — ${off}`);
+  if (off) log(`off: ${off}`);
   else {
-    log(`on — made on this computer (speech recognition + translation). ${store.count()} videos have subtitles so far.`);
-    if (!existsSync(sibling(bin, 'deno')) && autoUpdate) log('note: Deno is missing, so YouTube downloads may fail — run: npm run setup');
+    log(`on: made on this computer (speech recognition + translation). ${store.count()} videos have subtitles so far.`);
+    if (!existsSync(sibling(bin, 'deno')) && autoUpdate) log('note: Deno is missing, so YouTube downloads may fail; run: npm run setup');
     for (const c of wishes.custom) enqueue(c.id, 1.5); // pick up where the last session left off
     for (const id of wishes.ids) enqueue(id, 1);
     maybeUpdate();
@@ -313,7 +313,7 @@ export async function createSubsService({
     /** Something else to send to GitHub (a new word recording, the dictionary): goes out with the next send. */
     noteChange() { sinceAutoPublish++; },
     rejoinNames,
-    async publishNow() { return (await maybePublish(true)) || { ok: false, detail: (await gitInfo()).remote ? 'publishing is switched off' : 'no GitHub repo connected yet — run: npm run deploy' }; },
+    async publishNow() { return (await maybePublish(true)) || { ok: false, detail: (await gitInfo()).remote ? 'publishing is switched off' : 'no GitHub repo connected yet; run: npm run deploy' }; },
     async setConfig(patch) { if (typeof patch.autoPublish === 'boolean') config.autoPublish = patch.autoPublish; await saveConfig(); return config; },
     async info() { const g = await gitInfo(); return { ...g, ...(g.remote ? { remote: stripLogin(g.remote) } : {}), autoPublish: config.autoPublish, lastPublish: lastPublish.result ? { ...lastPublish.result, at: lastPublish.at } : null }; },
     status: () => ({

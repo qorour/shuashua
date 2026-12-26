@@ -83,10 +83,12 @@ function checkAuthored() {
   function checkTokens(where, tokens) {
     const words = tokens.filter((t) => t.t === 'w');
     const flat = []; // [{char, syl}]
-    for (const w of words) {
+    // The second half of a doubled verb, written as its own word: 试 试, 看 了 看, 想 一 想.
+    const echoes = (wi) => words[wi - 1]?.zh === words[wi].zh || (['了', '一'].includes(words[wi - 1]?.zh) && words[wi - 2]?.zh === words[wi].zh);
+    for (const [wi, w] of words.entries()) {
       const chars = [...w.zh];
       if (chars.length !== w.py.length) {
-        err(where, `${w.zh}[${w.py.join(' ')}] — ${chars.length} chars vs ${w.py.length} syllables`);
+        err(where, `${w.zh}[${w.py.join(' ')}]: ${chars.length} chars vs ${w.py.length} syllables`);
         continue;
       }
       chars.forEach((c, i) => flat.push({ c, s: w.py[i] }));
@@ -104,10 +106,13 @@ function checkAuthored() {
       const match = senses.find((e) => norm(e.syl) === norm(w.py));
       if (!match) {
         const loose = senses.find((e) => stripTones(e.syl.join(' ')).toLowerCase() === stripTones(w.py.join(' ')).toLowerCase());
-        // Reduplicated / unstressed syllables are often neutral (看看 kàn kan, 找找 zhǎo zhao): fine.
-        const onlyNeutralized = loose && w.py.every((s, i) => s === loose.syl[i] || parseSyllable(s).tone === 5);
+        // A neutral tone where the dictionary has a full one is right for the second half of a doubled verb (试试 shì shi,
+        // 看了看 kàn le kan, 想一想 xiǎng yi xiang), so that echo is accepted. Not every doubled word goes neutral, though:
+        // adverbs, measure words and adjectives keep their tones (常常 cháng cháng, 天天 tiān tiān, 小小 xiǎo xiǎo), and
+        // whole doubled words (妈妈 mā ma, 常常) are in the dictionary with their real tones, so they must match it.
+        const onlyNeutralized = loose && [...w.zh].length === 1 && echoes(wi) && w.py.every((s, i) => s === loose.syl[i] || parseSyllable(s).tone === 5);
         if (loose && !onlyNeutralized) warn(where, `${w.zh}[${w.py.join(' ')}] tones differ from dictionary [${loose.p}]`);
-        else if (!loose) warn(where, `${w.zh}[${w.py.join(' ')}] reading not in dictionary (${senses.map((e) => e.p).join(' / ')}) — add a |gloss`);
+        else if (!loose) warn(where, `${w.zh}[${w.py.join(' ')}] reading not in dictionary (${senses.map((e) => e.p).join(' / ')}): add a |gloss`);
       }
     }
     // 一 / 不 sandhi
@@ -121,7 +126,7 @@ function checkAuthored() {
       }
       if (c === '一') {
         if (s === 'yí' && nt !== 4 && nt !== 5) err(where, `一 marked yí before tone ${nt} (${next.c})`);
-        if (s === 'yì' && nt === 4) err(where, `一 marked yì before 4th tone (${next.c}) — should be yí`);
+        if (s === 'yì' && nt === 4) err(where, `一 marked yì before 4th tone (${next.c}): should be yí`);
       }
     });
   }
@@ -137,7 +142,7 @@ function checkAuthored() {
   function checkBlock(where, src, { needEn = true } = {}) {
     for (const raw of src.split('\n').map((l) => l.trim()).filter(Boolean)) {
       if (needEn && !raw.includes(' = ')) err(where, `missing " = English": ${raw.slice(0, 40)}`);
-      if (/[a-z]\]\./.test(raw) || /\]\.[“”"]/.test(raw)) warn(where, `ASCII period after a word — use 。: ${raw.slice(0, 50)}`);
+      if (/[a-z]\]\./.test(raw) || /\]\.[“”"]/.test(raw)) warn(where, `ASCII period after a word (use 。): ${raw.slice(0, 50)}`);
     }
     const lines = parseBlock(src);
     lines.forEach((l, i) => {
@@ -171,7 +176,7 @@ function checkAuthored() {
     for (const raw of row.n) {
       const [n, py, gloss] = raw.split('|');
       if (py) { for (const syl of py.split(' ')) if (!isValidSyllable(syl)) err(`measure ${row.m}`, `${n}: bad pinyin ${syl}`); if (!gloss) err(`measure ${row.m}`, `${n}: reading without a gloss`); if (hanCount(n) !== py.split(' ').length) err(`measure ${row.m}`, `${n}: ${hanCount(n)} chars vs ${py}`); }
-      else if (!dict.lookup(n).length) warn(`measure ${row.m}`, `${n} isn't in the dictionary — add "${n}|pinyin|gloss"`);
+      else if (!dict.lookup(n).length) warn(`measure ${row.m}`, `${n} isn't in the dictionary: add "${n}|pinyin|gloss"`);
     }
   }
   for (const f of facts) { uniq(f.id, f.id); checkTopics(f.id, f.topics); checkBlock(f.id, f.lines); }
@@ -291,7 +296,7 @@ function checkRecord(id, entry, rec) {
       words++;
       const chars = [...w.zh];
       for (const c of chars) letters.add(c);
-      if (chars.length !== w.py.length) err(at, `${w.zh}[${w.py.join(' ')}] — ${chars.length} characters vs ${w.py.length} syllables`);
+      if (chars.length !== w.py.length) err(at, `${w.zh}[${w.py.join(' ')}]: ${chars.length} characters vs ${w.py.length} syllables`);
       for (const s of w.py) if (!isValidSyllable(s)) err(at, `${w.zh}: invalid syllable "${s}"`);
     }
     // "我 我": one word said twice and nothing else is what speech recognition makes of music.

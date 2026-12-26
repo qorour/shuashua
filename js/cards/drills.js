@@ -14,6 +14,7 @@ import { recordSkill } from '../skills.js';
 import { bump } from '../store.js';
 import { shell, standardRail } from './base.js';
 import { LinePlayer } from './player.js';
+import { SLOW } from '../tts.js';
 
 const showEn = (app) => ({ state: { settings: { ...app.state.settings, english: 'show' } } });
 const sayWord = (app, info, rate) => app.tts.speak(info.zh, { code: 'w', py: info.py, rate: rate ?? Math.min(0.9, app.state.settings.rate), voiceURI: app.state.settings.voiceURI });
@@ -43,7 +44,7 @@ export function listenCard(app, spec) {
     ctl.promise?.then(() => btn.classList.remove('on'));
   };
   const btn = h('button.big-play', { 'aria-label': 'Play the sentence', onclick: (e) => { e.stopPropagation(); play(); } }, icon('sound'));
-  const slow = h('button.btn.ghost.small', { onclick: (e) => { e.stopPropagation(); card.signals.replays++; play(Math.max(0.55, spec.rate * 0.75)); } }, '🐢 Slower');
+  const slow = h('button.btn.ghost.small', { onclick: (e) => { e.stopPropagation(); card.signals.replays++; play(Math.max(0.5, spec.rate * SLOW)); } }, '🐢 Slower');
 
   const fb = h('div.feedback', { 'aria-live': 'polite' });
   const opts = h('div.options', spec.options.map((o, i) => h('button.opt', { onclick: (e) => {
@@ -76,9 +77,9 @@ export function listenCard(app, spec) {
   }
 
   body.append(h('div.quiz',
-    h('div.q-label', 'Listen — what did they say?'),
+    h('div.q-label', 'Listen: what did they say?'),
     h('div.listen-play', btn, slow),
-    spec.rate < st.settings.rate ? h('div.q-hint', '🐢 Played a little slower for you') : spec.rate > st.settings.rate ? h('div.q-hint', '⚡ Native-ish speed — you\'ve been acing these') : null,
+    spec.rate < st.settings.rate ? h('div.q-hint', '🐢 Played a little slower for you') : spec.rate > st.settings.rate ? h('div.q-hint', '⚡ Native-ish speed. You\'ve been acing these') : null,
     opts), fb);
   card.expected = 11000;
   card.activate = () => setTimeout(() => { if (card.el.classList.contains('active') && !answered) play(); }, 450);
@@ -221,7 +222,7 @@ export function measureCard(app, spec) {
       fb.replaceChildren(...[
         h('div.fb-title', ok ? '✅ 对了！' : '❌ Not quite'),
         h('button.mw-phrase', { onclick: (e) => { e.stopPropagation(); say(phrase.zh); } }, h('span', { lang: 'zh-CN' }, phrase.zh), h('small', phrase.py), icon('sound')),
-        h('div.mw-rule', h('b', { lang: 'zh-CN' }, `${r.m} ${r.py}`), ` — ${r.use}`),
+        h('div.mw-rule', h('b', { lang: 'zh-CN' }, `${r.m} ${r.py}`), `: ${r.use}`),
         others.length ? h('div.mw-more', 'Also: ', h('span', { lang: 'zh-CN' }, others.map((x) => `一${r.m}${x}`).join(' · '))) : null,
         alt.length ? h('div.mw-more', `${noun.zh} also takes ${alt.join(' / ')}`) : null].filter(Boolean));
       say(phrase.zh);

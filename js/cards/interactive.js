@@ -45,8 +45,8 @@ export function quizCard(app, spec) {
   const { info, qtype } = spec;
   const ex = spec.example;
   const prompts = {
-    meaning: 'What does this mean?', reverse: 'Which word means…', listen: 'Listen — what does it mean?', cloze: 'Fill the gap',
-    tone: 'Which pinyin is right?', scramble: 'Tap the words in order', context: 'From the clip — what does the highlighted word mean?',
+    meaning: 'What does this mean?', reverse: 'Which word means…', listen: 'Listen: what does it mean?', cloze: 'Fill the gap',
+    tone: 'Which pinyin is right?', scramble: 'Tap the words in order', context: 'From the clip: what does the highlighted word mean?',
   };
   const q = h('div.quiz', h('div.q-label', prompts[qtype]));
   const fb = h('div.feedback', { 'aria-live': 'polite' });
@@ -176,7 +176,7 @@ export function reviewCard(app, spec) {
     starBtn.textContent = on ? '★ Starred' : '☆ Star';
     starBtn.classList.toggle('on', on);
     starBtn.setAttribute('aria-pressed', String(on));
-    starBtn.title = on ? 'Starred: comes first and more often in reviews. Tap to unstar.' : 'Star it: important to you — it comes first and more often in reviews';
+    starBtn.title = on ? 'Starred: comes first and more often in reviews. Tap to unstar.' : 'Star it as important to you: it comes first and more often in reviews';
   };
   syncStar();
   const back = h('div.rv-back', { hidden: true },
@@ -240,7 +240,7 @@ export function checkinCard(app, spec) {
     done.textContent = `Saved: ${picked.size} known, ${spec.words.length - picked.size} to learn`;
     setTimeout(() => app.feed?.next(), 900);
   } }, 'Save');
-  body.append(h('div.checkin', h('h2', 'Which of these do you know?'), h('p.muted', 'You\'ve seen them a few times. Tap the ones you know — the rest go into your reviews.'), grid, done));
+  body.append(h('div.checkin', h('h2', 'Which of these do you know?'), h('p.muted', 'You\'ve seen them a few times. Tap the ones you know; the rest go into your reviews.'), grid, done));
   card.expected = 9000;
   standardRail(app, card);
   return card;
@@ -285,7 +285,7 @@ export function milestoneCard(app, spec) {
   body.append(h('div.milestone',
     h('div.ms-emoji', '🔥'),
     h('h2', `${spec.value}-day streak!`),
-    h('p', `坚持就是胜利 — `, h('i', 'persistence is victory.')),
+    h('p', `坚持就是胜利: `, h('i', 'persistence is victory.')),
     h('div.ms-stats', h('div', h('b', known), h('span', 'words known')), h('div', h('b', spec.value), h('span', 'days in a row'))),
     h('div.confetti', { 'aria-hidden': 'true' }, Array.from({ length: 24 }, (_, i) => h('i', { style: { '--i': i } })))));
   card.expected = 3000;
