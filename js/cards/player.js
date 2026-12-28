@@ -1,6 +1,7 @@
 // Plays a list of lines through TTS with karaoke highlighting. Shared by every card that
 // has Chinese lines (stories, dialogues, facts, grammar examples, slang, speaking).
 import { SLOW } from '../tts.js';
+import { afterSheetCloses } from './base.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -42,9 +43,12 @@ export class LinePlayer {
     for (let i = Math.max(0, from); i < this.lines.length; i++) {
       if (run !== this.run) return;
       this.idx = i;
+      // A sheet can come up between two lines (a word you tapped just as one ended): the next one must not talk over it.
+      if (document.querySelector('.sheet-back')) { this.interrupted(i); return; }
       this.opts.onLine?.(i);
       const res = await this.speakLine(i, run);
       if (run !== this.run) return;
+      if (res === 'canceled') { this.interrupted(i); return; }
       if (res === 'blocked') { this.stop(); this.opts.onBlocked?.(); return; }
       if (res === 'error' && !tts.canSpeak(this.lines[i].data.zh, this.codeFor(this.lines[i]))) { this.stop(); this.opts.onNoVoice?.(); return; }
       await sleep(this.opts.gap ?? 380);
@@ -54,6 +58,13 @@ export class LinePlayer {
     this.finished = true;
     this.opts.onState?.(false);
     this.opts.onDone?.();
+  }
+
+  /** You tapped a word (something else is being said, or its sheet is up). Like a video, wait for the sheet, then say line i. */
+  interrupted(i) {
+    this.stop();
+    const mine = this.run;
+    if (document.querySelector('.sheet-back')) afterSheetCloses(() => { if (this.run === mine) this.play(i); });
   }
 
   speakLine(i, run) {

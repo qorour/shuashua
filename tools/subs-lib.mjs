@@ -4,7 +4,7 @@
 // Tested in tools/tests/subs.test.mjs.
 import { tokenize } from '../js/importer.js';
 import { parseLine } from '../js/text.js';
-import { wordLevel, glossary, dict } from '../js/content.js';
+import { wordLevel, dict } from '../js/content.js';
 import { isValidSyllable } from '../js/pinyin.js';
 
 const HAN = /[㐀-鿿]/;
@@ -112,11 +112,13 @@ export function rejoinRecord(rec, lookup) {
   return changed ? { ...rec, cues, stats: statsFor(cues) } : null;
 }
 
+const INDEX_WORDS = 80;
 /**
  * Vocabulary profile of a subtitle track, small enough to keep in the index for every video:
- *   n  word tokens · lv  tokens per HSK level [1, 2, 3, 4+] · w  dictionary / glossary words it uses,
- *   most frequent first. The feed uses it to pick videos at your level and ones that contain the
- *   words you're reviewing.
+ *   n  word tokens · lv  tokens per HSK level [1, 2, 3, 4+] · w  the words it uses that are worth learning. The feed
+ *   uses it to pick videos at your level and ones that contain the words you're reviewing.
+ * w leaves out names and HSK 1 words (的, 我, 是 are in every video), and has HSK 2-3 words first, then the rest, the most
+ * frequent first in each group, up to INDEX_WORDS: in a long video the ones you'd review are the last to be cut.
  */
 export function statsFor(cues) {
   const lv = [0, 0, 0, 0];
@@ -128,11 +130,11 @@ export function statsFor(cues) {
       n++;
       const l = wordLevel(t.zh);
       lv[Math.min(3, Math.max(1, l || 4) - 1)]++;
-      const g = glossary.get(t.zh);
-      if (dict.lookup(t.zh).length || (g && !g.name)) freq.set(t.zh, (freq.get(t.zh) || 0) + 1);
+      if (l > 1 && !t.name) freq.set(t.zh, (freq.get(t.zh) || 0) + 1); // (level 0: a name)
     }
   }
-  const w = [...freq].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([zh]) => zh).join(' ');
+  const beyond = (zh) => Number(wordLevel(zh) > 3);
+  const w = [...freq].sort((a, b) => beyond(a[0]) - beyond(b[0]) || b[1] - a[1]).slice(0, INDEX_WORDS).map(([zh]) => zh).join(' ');
   return { n, lv, w };
 }
 

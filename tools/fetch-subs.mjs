@@ -83,6 +83,7 @@ for (const [i, v] of queue.entries()) {
   process.stdout.write(`  [${i + 1}/${queue.length}] ${(lib.channels[v.ch]?.name || v.ch).slice(0, 22).padEnd(22)} ${v.t.slice(0, 48).padEnd(48)} `);
   const r = await makeSubtitles(v, { bin: BIN, gen, store, pinyinLib, lib, level: LEVEL });
   if (stopping) { console.log('stopped'); break; } // interrupted: not a failure, and not counted against today's budget
+  if (r.status === 'offline') { console.log('✗ no internet'); console.warn('⚠ No internet connection; stopping here. Nothing was counted against today\'s limit: run it again when you\'re back online.'); break; }
   const secs = Math.round((Date.now() - t) / 1000);
   if (r.status === 'ok') { made++; inARow = 0; console.log(`✓ ${r.rec.cues.length} lines, ${secs} s${r.rec.win ? ' (best bit)' : ''}`); } else if (r.status === 'none' || r.status === 'gone') {
     none++; inARow = 0;
@@ -98,4 +99,4 @@ for (const [i, v] of queue.entries()) {
 }
 await finish(stopping ? '\nStopped.' : 'Done.');
 console.log(`data/subs: ${store.count()} videos with subtitles (${made} new, ${none} with no usable speech, ${failed} failed).`);
-if (args.includes('--publish') && made && !stopping) { const p = await publish({ interactive: true }); console.log(`  ${p.ok ? '✓' : '✗'} ${p.detail}`); }
+if (args.includes('--publish') && made && !stopping) { const p = await publish({ interactive: true }); console.log(`  ${p.ok ? '✓' : '✗'} ${p.what ? `${p.what}; the site updates in a few minutes` : p.detail}`); }

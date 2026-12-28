@@ -44,11 +44,26 @@ It walks you through it (about 3 minutes): create an empty public repo on github
 
 After that, `npm run dev` sends new subtitles to the site by itself every few videos (switch it off in *Settings → Your phone*, or send them now with the button or `npm run publish`, which only sends `data/subs`, never asks anything, and leaves a rebase or merge you stopped half-way alone; if it reports a missing sign-in, run `npm run deploy` once and it stops retrying until then). Each push redeploys the site in a minute or two; the phone picks up the new videos when it next opens (or via ↻ → *Check for new videos*). Once a day, GitHub also refreshes the video library from the channels in `tools/channels.json`.
 
-Commits from this folder use your GitHub "noreply" address, so your email isn't published. Progress is stored per device: to move it between PC and phone, use **Me → Settings → Export / Import**.
+`npm run deploy` first runs the checks GitHub will run (the build file, the content check, the tests) and sends nothing when one fails. Then it waits until your site really has the new version and says *Live after 94 s*, or names the step that failed. Ctrl+C or `npm run deploy -- --no-wait` skips the waiting. The automatic subtitle send looks at the site too: *Settings → Your phone* shows whether the last send arrived, and if GitHub can't build the site it says so and keeps the subtitles here until that is fixed. If the PC loses its internet, the subtitle maker waits and carries on with the same video, without counting it as failed.
+
+Commits from this folder use your GitHub "noreply" address, so your email isn't published. Progress is stored per device (see *Your progress* below).
 
 `npm run dev` only listens on this PC (127.0.0.1). For a quick test on the same Wi-Fi start it with `LAN=1 npm run dev`, which also prints a `http://192.168.x.x:8080` address (phones block the microphone and offline mode on plain `http`).
 
 Made for phones: swipe anywhere (even on a video), controls are at least 44 px, every word in a subtitle has a finger-sized tap area, and small phones (down to 320 px wide) and short screens get a tighter layout instead of cut-off cards. Turn the phone sideways and the tabs move to a slim column on the left so videos get the full height. Screen readers hear each card's name ("Video: …, channel"), which buttons are on (Like, Save, Mute), and each setup step; *Settings → Text size* enlarges the Chinese, and the phone's "increase contrast" and "reduce motion" settings are respected.
+
+**On a bad connection** the app opens from its own copy on your phone, so one bar of signal or a GitHub hiccup doesn't stop it. Recordings, subtitles and fonts you have used stay saved, also after an update. A new version loads by itself while the start screen is showing; later you get a note to tap. *Start scrolling* waits up to 3 seconds for your videos, and if they come later the cards ahead are planned again with them.
+
+### Your progress
+
+Everything you do stays in this browser. To use it on your phone and your PC, export on one and import on the other (*Settings → Your data*). Import **combines** the two and shows the result first: nothing you learned is lost, minutes add up, and doing it twice changes nothing. Each device keeps its own settings. *Replace everything here* is there too, if you really want that.
+
+- **Earlier copies:** ShuaShua keeps one copy a day for a week, and one from before each of the last three imports, resets or restores. *Put back* restores one.
+- **One tab at a time:** if you open ShuaShua twice, the older tab stops, so it can't overwrite newer progress.
+- **Damaged or full storage:** the app tells you and offers a copy or an export. It never quietly starts over.
+- Exported files (`shuashua-progress-…`) never go to the public GitHub repo.
+
+*Settings* starts with **Is everything working?**: one line when all is well, else what is wrong and what to do. A dot on **Me** means something needs you.
 
 ### Sound
 
@@ -63,9 +78,9 @@ python3 -m venv .venv && .venv/bin/pip install edge-tts   # one time
 npm run audio                                              # only renders what's new
 ```
 
-**Words from subtitles.** Subtitles use far more words than the lessons, and they aren't all recorded ahead of time. The first time you tap one that has no recording while `npm run dev` runs, your PC records it with the same voice (a second or two; the 🔊 button pulses meanwhile). It's saved in `audio/x/` and listed in `data/audio-more.json`, and both go to GitHub with your subtitles, so your phone has it too. Only words you actually tap get recorded.
+**Words from subtitles.** Subtitles use far more words than the lessons, and they aren't all recorded ahead of time. The first time you tap one that has no recording while `npm run dev` runs, your PC records it with the same voice (a second or two; the 🔊 button pulses meanwhile). It's saved in `audio/x/` and listed in `data/audio-more.json`, and both go to GitHub with your subtitles, so your phone has it too. Only words and lines you play get recorded, and only dictionary words and lesson text go to GitHub: anything else (a name, a line from a video, text you pasted) stays on this PC, in `.cache/say/`, and your phone says it with its own natural voice.
 
-**Never the robotic voice.** If a word has no recording and the PC can't make one (it's off, or offline), a natural device voice says it (Safari, Chrome, Edge and Android all have one). If there's none, the word sheet says *No recording of this word yet* and offers **🎬 Hear it in the video**, which plays the line where the word is said and then pauses again, plus a YouGlish link. Lessons that can't load their recording behave the same way: natural voice, or silent with the captions still moving. A robotic system voice (eSpeak on Linux) is only used if you pick it yourself in **Settings → Device voice**.
+**Never the robotic voice.** If a word has no recording and the PC can't make one (it's off, or offline), a natural device voice says it (Safari, Chrome, Edge and Android all have one). If there's none, the word sheet says *No recording yet. Play the line above to hear it.* and offers a YouGlish link. Lessons that can't load their recording behave the same way: natural voice, or silent with the captions still moving. A robotic system voice (eSpeak on Linux) is only used if you pick it yourself in **Settings → Device voice**.
 
 The recordings are files served by the app, so they load only while `npm run dev` (or your deployed site) is reachable. The feed downloads recordings a few cards ahead, and **Settings → Save all audio for offline** stores every recording on the device.
 
@@ -73,26 +88,19 @@ The recordings are files served by the app, so they load only while `npm run dev
 
 ## How the feed decides what's next
 
-The feed logic is in `js/recommender.js`. Each card shows a small *why* chip explaining why it's there.
+The feed logic is in `js/recommender.js` (when a card comes), `js/taste.js` (what you like) and `js/practice.js` (what to practise). Each card shows a small *why* chip explaining why it's there.
 
-1. **Card type.** In *Scroll* style the feed is paced like TikTok: real videos back to back, and one learning card (a quiz, a review, a listening or speed drill, a picture word, now and then a story or a series episode) every five to eight videos. Settings → *Videos in the feed* changes the spacing (*Some* = every 3–5, *Few* = every 1–3), and it drifts with how you treat the learning cards: answer them and they come a little more often, flick past them and they come less. A 配音 reel turns up now and then for variety, but never one you've seen in the last week. *Mix* and *Study* pick card types with weighted dice instead (more stories and drills). Every session opens with a video.
-2. **Which card.** Within a type, each candidate is scored on:
-   - **interest:** the topics you picked, adjusted by what you actually watch, like, save or skip;
-   - **comprehensibility:** a bell curve that peaks when about 90% of the words are ones you know (the "i+1" sweet spot; Settings → *Challenge* moves the target);
-   - **review value:** whether it contains words that are due for spaced repetition;
-   - **novelty:** fresh beats re-runs, though re-runs come back once their words are due;
-   - **randomness:** a little noise, plus a 12% chance to explore a topic you didn't pick ("🧭 Exploring…").
-3. **Videos** are scored on:
-   - **your topics**, and **channels**: average engagement per channel, with untried channels getting a small "give it a go" bonus that fades as you see them;
-   - **title words**: videos sharing words with ones you finished, replayed or liked ("street food", "dunk", "Wemby") rank higher, even from other channels;
-   - **this session's momentum**: loved one? More like it for the next few cards. Skipped one? Less;
-   - **learning value**: videos are matched to your level using their actual subtitle words; videos containing words you're reviewing get a boost ("🔁 2 of your review words are in this one"). Only videos whose subtitles exist are considered at all;
-   - Shorts first, freshness, and not the same channel over and over.
+1. **Card type.** In *Scroll* style the feed is paced like TikTok: real videos back to back, and one learning card (a speed round, a quiz, a review, a listening drill, a picture word, now and then a story or a series episode) every five to eight videos. Settings → *Videos in the feed* changes the spacing (*Some* = every 3–5, *Few* = every 1–3), and it drifts with how you treat the learning cards: answer them and they come a little more often, flick past them and they come less. The count carries over between visits. A 配音 reel turns up now and then for variety, but never one you've seen in the last week. *Mix* and *Study* pick card types with weighted dice instead. Every session opens with a video.
+2. **What the feed learns.** Your picks are only a first guess. Every reaction to a video (how long you stay, likes, saves, replays, words you tap or star, skips) moves one small score per topic, channel and kind of channel, so a topic you never picked can overtake one you did. Watching is judged in seconds, not by the share of the clip: 20 seconds is interest, 30 is full interest. Gone within 1.2 seconds, or within 3 seconds of a longer video, is a skip. Swipe back to a card and what you do there counts too. **Me** shows what you go for and what you'd rather see less of.
+3. **Less of this.** ⋯ on a video has *Less (topic)* and *Mute (channel)*. Only that topic or channel goes down, the cards already lined up change at once, and Undo takes it back. Muted channels are listed in *Settings → Feed*.
+4. **Repeats.** New videos always come first. When there are none left, one you liked or watched rests 3 days, a so-so one 7 days, and one you flicked away 45 days. If everything is resting, a favourite may come back after 20 hours, never two in a row (with only a handful of videos, after 3 hours). A repeat always says *Watch it again*. A card counts as seen the moment it's on screen.
+5. **Your level and your words.** Among Mandarin and English videos alike, the ones with more words you know come first; *Right at your level* means it is among the easiest of the videos that could come now. Videos with words you're reviewing move up, starred words most of all, and the chip names one (*Has your word 热闹*). Only videos whose subtitles exist are considered at all. A video that refuses to embed gets a "watch on YouTube" button.
+6. **What the PC makes next.** The wish list is about a third Mandarin-spoken videos to start with and then follows what you enjoy; *Settings → Feed → Mandarin-spoken videos* fixes it at some, a third or half. Channels take turns, and a long video is judged by its one-minute best bit. When `npm run dev` starts, it also brings the word lists of older subtitles up to date (no models, no internet).
+7. **Learning on top of watching.** Subtitle words you had on screen count as sightings in your word model. After you properly watch a reel, story or video, a quick question about a word from it may come up a few cards later, starting with words you tapped.
 
-   If a video refuses to embed, it gets a "watch on YouTube" button and is never shown again.
-4. **Seen means seen.** A card counts as seen the moment it's on screen, so reloading or closing the app never serves the same reel or video again as if it were new.
-5. **Learning from you.** The app turns how long you stay on a card, likes, saves, skips (under about 1.2 s), replays, word lookups and "🙈 less of this" into an engagement score. For videos it uses the real length and counts loops of a Short, so a 15-second Short you watched twice reads as a strong yes. That score updates per-topic, per-format, per-channel and title-word preferences.
-6. **Learning on top of watching.** Subtitle words you had on screen count as sightings in your word model. After you properly watch a reel, story or subtitled video, a one-tap question about one new word from it comes up a few cards later ("🎬 Remember this? From the reel “章鱼有三个心脏”"). Retrieval soon after meeting a word is what makes it stick.
+`node tools/tests/simulate.mjs taste` runs six simulated learners whose real taste differs from their picks, and prints how well the feed finds it.
+
+**Me** also shows today's reviews as a number you can reach, your saved videos and stories, and the last 20 videos you watched. Tap one and it plays in the feed, with its subtitles.
 
 ## Skills and difficulty
 
@@ -108,9 +116,14 @@ This logic is in `js/skills.js`. Every drill answer counts towards one skill: �
 This logic is in `js/knowledge.js`.
 
 - Every word has a status: *new*, *learning* or *known*.
-  - **Tapping a word** means "teach me this": it moves to *learning* and comes up for review about 10 minutes later.
+  - **Tapping a word** means "teach me this". The app saves its meaning, its reading and the line you met it in (your word notebook, `js/lex.js`), also for words outside the built-in list. Quizzes, speed rounds and reviews then use that line. Tapping a word the app thought you knew puts it back to learning; if you only wanted to hear it, two right answers make it known again.
   - **Seeing a word** on cards you actually watched, without tapping it, slowly raises the odds that you know it. After a few sightings, a check-in card asks you directly.
-  - **Quizzes and flashcards** use a simple spaced-repetition schedule (SM-2 style). A word becomes *known* once its review interval passes 21 days.
+  - **When you answer matters.** Answered on time, the gaps between reviews grow 1, 3, 7.5, 18.8, 47 days, and a word counts as known from 21 days. Answering again minutes later does not grow the gap, and neither does answering right after you looked the word up. Remembering a word for longer than planned counts for more.
+- **Today's portion.** The number on **Review** is one you can finish: up to 20 words a day, at most 8 of them new. Answers in the feed count too. Words you have started come first, then the ones you tapped last. A word you miss 4 times shows its line and its pieces before it asks. After 7 misses it rests until you tap it again (starred words never rest).
+- **In the feed** the learning card goes to waiting words first, mostly as speed rounds (6 words, 3 answers each). Once per visit, after about 10 cards, you get *Words you tapped just now*. A question about a clip you watched is kept for two days if you close the app before it comes.
+- **Quizzes follow the word:** first in the line where you met it, then on its own, later the other way round. Wrong answers are words you could really mix up, and after a mix-up both are explained (the pairs are in `data/confusables.js`). A hint makes the word come back a little sooner. Tone and word-order questions only train that skill.
+- **Review** fills the phone screen, with the grade buttons always at the bottom. A missed word comes back once, about 5 cards later. Undo takes back your last answer. Time spent there counts towards your minutes and streak.
+- Words without a saved meaning are looked up in the background, a few at a time. A word no dictionary has (a name, or something the subtitles misheard) stops being a word to learn, unless you starred it.
 - Words you haven't met yet get a probability from your estimated level. The estimate starts from the 1-minute check during setup and drifts with how often you look things up and how quizzes go.
 - **"Smart" pinyin** only shows pinyin above words you probably don't know yet, so it fades as you learn.
 - The **Words** page shows progress per HSK level (based on the HSK 2.0 lists for levels 1–3, plus everyday extras).
@@ -121,13 +134,19 @@ Star the words that matter to you. Tap ☆ in a word's pop-up, or **press and ho
 
 - **The star keeps where you starred it:** the video, the subtitle line and the time, or the lesson line. Star the same word in another video and that moment is kept too. The pop-up lists them under *Where you starred it*, each with **Watch it**, and × forgets one moment. Unstarring can be undone while the pop-up is open.
 - **It stands out everywhere:** a gold underline and a small ★ in subtitles, lessons and examples, and ★ in the Words list.
-- **It leads in reviews:** due starred words come first, and their review gaps grow at 60% of the usual pace, so they come back more often. A starred word you hadn't started yet goes straight into your reviews. Review cards for starred words have a gold ring, show the line you starred them in, and replay that moment. **Review → ⭐ Practise starred** drills all of them, due or not.
+- **It leads in reviews:** a due starred word counts as half as late, so it comes early, and its review gaps grow at 60% of the usual pace (1, 2.2, 4.2, 8, 15, 29 days), so it comes back more often. A starred word you hadn't started yet goes straight into your reviews. Review cards for starred words have a gold ring, show the line you starred them in, and replay that moment. **Review → ⭐ Practise starred** drills all of them, due or not.
 - **They come back in the feed:** *⭐ A word you starred* cards show the line where you starred it with the word blanked out. You pick it from four words, other starred words among them, then watch the moment again. Starring words inside a video also counts as liking that video a little.
 - **Words → ⭐ Starred** lists them, newest first, with their lines. **Me** shows how many you have.
 
 ## Subtitles: made by ShuaShua, on your PC
 
 Every video in the feed has ShuaShua's own subtitles: timed lines of tap-able hanzi with pinyin over every word, and the English line under them, synced to the video. On an English video the English line is what they're saying, so you can match it to the Chinese. Tap **EN** on any video to hide or show the English line. **Settings → Pinyin on videos** (All / Smart / Off) and **English on videos** (Show / Tap / Off) change the defaults. Tap a word for its meaning and to add it to your reviews (the video pauses), tap the line around it to hear it again, ←/→ jump a line, 🐢 (or `S`) slows it to 0.6× (or the nearest speed YouTube offers below that). YouTube's own captions aren't used: they're rate-limited and not interactive.
+
+**Easier to read.** Long lines are shown in parts of about two rows, cut between words (after a comma when there is one near), so they don't hide the video; this happens when the subtitles load, so nothing has to be made again. The box behind them is dark in both themes. While your finger is on the subtitles the line stays put. Hold the phone sideways and the subtitles sit next to a Short instead of on it.
+
+**The word sheet** shows the line you tapped, with every word in it tappable. *Before* and *After* step through the lines and *Play this line* plays it and waits again, on English videos too. Dictionaries and another example are under *More*. Words can be tapped wherever a Chinese line is shown, also in transcripts, the side panel and Review.
+
+**All lines.** On a computer the panel next to a video lists every line and follows along; click a line to jump there, and below it are up to 12 words that are probably new to you. On the phone it's under ⋯ → *All lines*: tap a line to hear just that line. On a computer P and E change pinyin and English for videos while a video is on screen, and for lessons otherwise. On a phone, Back closes a pop-up before it leaves the page.
 
 **Word meanings.** The built-in word list covers HSK 1–3 (about 750 words). Every other word is looked up in **CC-CEDICT**, the open Chinese–English dictionary (about 120,000 words; © MDBG and contributors, [CC BY-SA 4.0](https://cc-cedict.org/wiki/)). It's split into 64 small files in `data/cedict/`, and the app loads one only when you tap a word in it. `npm run dev` downloads and builds it the first time (about 4 MB, once; `npm run dict` does it by hand), and it goes to GitHub with your subtitles. A word the subtitle maker joined up (我们的, 看一下, 忙得不可开交) shows **Made of** with each piece's meaning; tap a piece to open it. The other way round, foreign names the word splitter cuts into single characters (沃 尔 玛, 阿 富 汗) are joined back with the dictionary: 沃尔玛 shows as the name *Walmart* and isn't added to your vocabulary. Words you already know stay separate even when the dictionary lists them as a phrase (我 爱 你). Subtitles made before the dictionary was there are fixed when `npm run dev` starts, and the fixed files go to your phone with the next send.
 
@@ -172,7 +191,7 @@ The ↻ button at the top of the feed (also in Settings → Refresh & reset):
 - 🎯 **Redo setup:** pick your level and interests again; keeps your words.
 - 🗑️ **Reset everything.**
 
-Anything but the fresh feed can be undone with Settings → Undo reset.
+Anything but the fresh feed can be undone with *Settings → Your data → Undo reset or import*.
 
 ## Adding your own lessons
 
@@ -193,12 +212,17 @@ A: 我[wǒ] 想[xiǎng] 吃[chī] 火锅[huǒ guō|hotpot]！ = I want hotpot!
 index.html, css/app.css     app shell + styles (dark/light, phone/desktop)
 js/main.js                  layout, routing, keyboard, side panel
 js/feed.js                  snap-scrolling feed, dwell tracking
-js/recommender.js           the algorithm (pure, testable)
+js/recommender.js           the algorithm: which card comes when (pure, testable)
+js/taste.js, random.js      what you like and what fits your level; one seeded dice for tests
+js/practice.js, lex.js      which word to ask and how; your word notebook (backfill.js fills in meanings)
 js/skills.js                per-skill accuracy → weak-skill practice + difficulty
 js/knowledge.js             word model + spaced repetition (pure)
 js/content.js, text.js      content loading, glossary, word index
 js/cards/*                  card types (clip, video, quiz, speak, …)
-js/views/*                  setup, words, review, progress, settings, add
+js/views/*                  setup, words, review, progress, settings, add, the safety screens
+js/store.js, merge.js, backup.js   saving, combining two devices, spare copies
+js/update.js, health.js     when a new version loads; "is everything working?"
+js/transcript.js            every line of a video, following along
 js/tts.js, voices.js         recorded neural voices, words recorded on demand, natural device-voice fallback
 js/wordsheet.js, cedict.js  the word sheet; the full dictionary (data/cedict/), loaded a piece at a time
 js/stars.js, cards/starred.js  ⭐ starred words (and where you starred them); the "word you starred" card
@@ -207,13 +231,14 @@ js/speech.js, pitch.js      speech checks, tone curves
 js/images.js, cards/picture.js   photos, reel footage, picture cards
 js/subs.js                  loads the subtitles shown under videos (data/subs/)
 js/cards/drills.js          listening, speed-round and measure-word drills
-audio/                      pre-recorded lesson audio (npm run audio); audio/x/ = words recorded on demand
+audio/                      pre-recorded lesson audio (npm run audio); audio/x/ = words recorded on demand (your own text: .cache/say/)
 data/                       dictionary, lessons, reels, measure words, YouTube library
 tools/                      dev server (+ automatic subtitles), setup, YouTube refresher, footage fetcher, validator, tests
+tools/preflight.mjs, live.mjs, stamp.mjs   checks before sending, is it on the site yet, names each build
 ```
 
 `npm test` runs the unit tests: pinyin, parsing, spaced repetition, simulated sessions through the recommender (including the TikTok-style mix), the skill model, the drills, speech scoring, and pitch detection on synthetic audio.
 
 ## Privacy
 
-Everything you do is saved only in this browser's localStorage. Videos load from YouTube or Instagram. The 🎤 speech check uses your browser's speech recognition; in Chrome and Edge that is processed in their cloud. The record-and-compare mode and the tone curve never leave the device.
+Everything you do is saved only in this browser (its local storage, plus spare copies in its database); your words, stars, history and the text you paste never go to a server or to the public repo. What the repo does show: the subtitles your PC makes, also those of videos you add by link, and the recordings of dictionary words you tapped (see *Words from subtitles*). Recording a word or a line on your PC sends its text to Microsoft's voice service. Videos load from YouTube or Instagram. The 🎤 speech check uses your browser's speech recognition; in Chrome and Edge that is processed in their cloud. The record-and-compare mode and the tone curve never leave the device.

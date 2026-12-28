@@ -4,20 +4,23 @@
 // dictionary (data/cedict) and word recordings (data/audio-more.json, audio/x) once they exist: your code changes are left alone
 // (use `npm run deploy` for those) and data/youtube.json belongs to the daily GitHub job, which is the
 // only thing that writes it (so the two can never clash).
-//   npm run publish
+//   npm run publish              (then waits until the site has them; -- --no-wait doesn't)
 // The dev server does this by itself every so often (Settings → "Send new subtitles to my phone").
 //
 // It never waits for anybody: git is told it may not ask for a password, open a pop-up or an editor,
 // and every git command has a time limit that also kills whatever it started. If GitHub needs a sign-in
 // that this PC hasn't saved yet, it says so (the one-time setup is part of `npm run deploy`).
 // It also keeps its hands off your own git work: while a rebase, merge, cherry-pick or revert is stopped
-// half-way, or HEAD is not on the branch the site is built from, it sends nothing and changes nothing.
+// half-way, or HEAD is not on the branch the site is built from, it sends nothing and changes nothing. And
+// it never works here at the same time as `npm run deploy` (holdGit).
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT } from './subs-core.mjs';
+import { workflowProblem, WORKFLOW } from './preflight.mjs';
+import { confirmLive } from './live.mjs';
 
 export const SUBS = 'data/subs';
 /**
@@ -167,6 +170,33 @@ export async function ensureNoreplyIdentity(git, info, lookup = githubIdentity) 
   return addr;
 }
 
+// ---------- one program at a time ----------
+const LOCK_STALE_MS = 6 * 3600e3; // far longer than a deploy takes: after that, whoever left it is gone
+const running = (pid) => { try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; } };
+
+/**
+ * `npm run deploy` and the dev server's automatic send are separate programs working in the same folder. A send that
+ * catches up with GitHub while deploy is between `git add` and `git commit` unstages what deploy added, and deploy then
+ * says "Live" about code that never left this PC. So each holds this while it works.
+ * → a function that gives it back, or null while another one has it.
+ */
+export function holdGit(root = ROOT) {
+  const file = path.join(root, '.cache', 'git.lock');
+  mkdirSync(path.dirname(file), { recursive: true });
+  for (let i = 0; i < 2; i++) {
+    try {
+      writeFileSync(file, String(process.pid), { flag: 'wx' });
+      return () => rmSync(file, { force: true });
+    } catch (err) { if (err.code !== 'EEXIST') throw err; }
+    try {
+      const pid = Number(readFileSync(file, 'utf8'));
+      if (pid > 0 && running(pid) && Date.now() - statSync(file).mtimeMs < LOCK_STALE_MS) return null;
+    } catch { /* given back this very moment */ }
+    rmSync(file, { force: true }); // left behind by a program that was stopped
+  }
+  return null;
+}
+
 // ---------- is it safe to touch this repo right now? ----------
 /**
  * The branch(es) the site is built from: the `push: branches:` list in .github/workflows/deploy.yml
@@ -285,6 +315,20 @@ async function badSubtitles(root) {
   return line ? line.replace(/^✗\s*/, '').slice(0, 160) : null;
 }
 
+/**
+ * Can GitHub read the site's build file? The copy that counts is the one in the last commit: this send doesn't carry the
+ * one in the folder (that is code: `npm run deploy`). With a mistake in it GitHub builds nothing, so the subtitles would
+ * arrive in the repo and never on the phone. → a plain sentence, or null when it's fine (or there is none).
+ */
+async function stuckSite(git, branch) {
+  const problem = async (ref) => { const r = await git(['show', `${ref}:${WORKFLOW}`], 20000); return r.code === 0 ? workflowProblem(r.out) : null; };
+  const here = await problem('HEAD');
+  if (!here) return null;
+  // Mended on GitHub itself meanwhile? Then the catch-up below brings the good one.
+  if ((await git(['fetch', 'origin'], 120000)).code === 0 && !(await problem(`refs/remotes/origin/${branch}`))) return null;
+  return `your phone's site can't update: GitHub can't read its build file (${WORKFLOW}, ${here}). Run npm run deploy once: it sends the repaired file, or says what is still wrong`;
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 async function sendSubtitles({ message = null, root = ROOT, lookup } = {}) {
@@ -293,6 +337,13 @@ async function sendSubtitles({ message = null, root = ROOT, lookup } = {}) {
   if (!info.repo) return { ok: false, detail: 'not set up yet; run: npm run deploy' };
   if (!info.remote) return { ok: false, detail: 'no GitHub repo connected yet; run: npm run deploy' };
   if ((await git(['rev-parse', '--verify', '-q', 'HEAD'], 10000)).code !== 0) return { ok: false, detail: 'nothing is on GitHub yet; run: npm run deploy first' };
+  const release = holdGit(root);
+  if (!release) return { ok: false, kind: 'locked', detail: 'npm run deploy (or another send) is busy in this folder; new subtitles go out after it', site: info.site };
+  try { return await sendHeld({ git, info, root, message, lookup }); } finally { release(); }
+}
+
+/** The part of a send that touches the repo: only while nothing else does. */
+async function sendHeld({ git, info, root, message, lookup }) {
   // Look before touching anything: this runs by itself, so it must not stage files into, rebase over or push out
   // work you left half-done, or send subtitles to a branch the site isn't built from. They wait here and go out later.
   const later = '; new subtitles are kept here and go out once that is sorted';
@@ -304,6 +355,8 @@ async function sendSubtitles({ message = null, root = ROOT, lookup } = {}) {
   // data/subs stop the send; a youtube.json problem is the daily job's and sending subtitles can't fix it.
   const bad = await badSubtitles(root);
   if (bad) return { ok: false, kind: 'invalid', detail: `a subtitle file failed the check (${bad}); run: npm run validate`, site: info.site };
+  const stuck = await stuckSite(git, info.branch);
+  if (stuck) return { ok: false, kind: 'site-stuck', detail: `${stuck}${later}`, site: info.site };
   await ensureNoreplyIdentity(git, info, lookup);
   // Subtitle files, plus the dictionary and word recordings once they exist (git refuses a path that isn't there at
   // all). Nothing else: data/youtube.json is the daily job's and code goes out with `npm run deploy`. A *.tmp or
@@ -336,15 +389,19 @@ async function sendSubtitles({ message = null, root = ROOT, lookup } = {}) {
     : committed
     ? `sent ${plural(files, 'subtitle file')}${waiting > 1 ? ` and ${plural(waiting - 1, 'earlier commit')}` : ''}`
     : `sent ${waiting === null ? 'the commits that were waiting' : plural(waiting, 'waiting commit')}`;
-  return { ok: true, files, detail: `${sent}; your phone gets them in a minute or two${note}`, site: info.site };
+  const sha = (await git(['rev-parse', 'HEAD'], 10000)).out.trim();
+  return { ok: true, files, sha, what: `${sent}${note}`, detail: `${sent}; waiting for the site to update${note}`, site: info.site };
 }
 
 // One send at a time: two git commands in the same folder at once would trip over each other's lock file.
 let queue = Promise.resolve();
 /**
- * → { ok, nothing?, files?, kind?, detail, site }. `kind` says what went wrong: 'auth' (sign-in not saved), 'workflow',
+ * → { ok, nothing?, files?, sha?, what?, kind?, detail, site }. `what` was sent, in words; `sha` is the commit GitHub now has: confirmLive() (tools/live.mjs) tells
+ * when the site has it too. `kind` says what went wrong: 'auth' (sign-in not saved), 'workflow',
  * 'notfound', 'network', 'rejected', 'conflict', 'busy' (a rebase/merge is stopped half-way, or HEAD is detached),
- * 'branch' (not on the branch the site is built from), 'invalid' (a subtitle file fails validate-content) or 'other'. `detail` is always a plain sentence.
+ * 'branch' (not on the branch the site is built from), 'invalid' (a subtitle file fails validate-content), 'site-stuck'
+ * (GitHub can't read the site's build file, so nothing sent would reach the phone), 'locked' (deploy or another send is at
+ * work: later) or 'other'. `detail` is always a plain sentence.
  * Never throws, never waits for a person.
  */
 export function publish(opts = {}) {
@@ -362,5 +419,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log('    Fix, once: npm run deploy, then pick the GitHub CLI (browser sign-in) or an access token that git remembers.');
     console.log('    Your subtitles are safe: they are saved here and go out as soon as the sign-in works.');
   }
-  process.exit(r.ok ? 0 : 1);
+  let ok = r.ok;
+  if (r.sha && r.site && !process.argv.includes('--no-wait')) {
+    const live = await confirmLive({ ...(await gitInfo()), sha: r.sha, git: quietGit(), onStep: (t) => console.log(`    ${t}`) });
+    console.log(live.live ? `  ✓ on the site after ${live.secs} s` : live.failed ? `  ✗ the site did NOT update: ${live.why}\n    ${live.url}` : `  ${live.why}\n    ${live.url}`);
+    ok = !live.failed;
+  }
+  process.exit(ok ? 0 : 1);
 }

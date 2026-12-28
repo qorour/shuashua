@@ -5,7 +5,7 @@ import { renderLine, renderEnglish, pinyinText } from '../render.js';
 import { canRecognize, canRecord, recognize, record, scoreAttempt } from '../speech.js';
 import { pitchTrack, toSemitones, referenceContour } from '../pitch.js';
 import { parseSyllable } from '../pinyin.js';
-import { shell, standardRail } from './base.js';
+import { shell, standardRail, onArrival } from './base.js';
 import { bump } from '../store.js';
 import { recordSkill } from '../skills.js';
 import { lineCode } from '../voices.js';
@@ -144,8 +144,8 @@ export function speakCard(app, spec) {
   });
   body.append(h('div.speak-head', h('h2', 'Say it out loud'), h('p.muted', spec.item?.en ? `From “${spec.item.en}”` : 'Shadow this line')), panel.el);
   card.expected = 15000;
-  card.activate = () => setTimeout(() => card.el.classList.contains('active') && app.tts.speak(spec.line.zh, { code: lineCode(spec.item, spec.line), rate: app.state.settings.rate, voiceURI: app.state.settings.voiceURI }), 300);
   card.deactivate = () => panel.stop();
+  onArrival(card, 300, () => app.tts.speak(spec.line.zh, { code: lineCode(spec.item, spec.line), rate: app.state.settings.rate, voiceURI: app.state.settings.voiceURI }));
   card.togglePlay = () => app.tts.speak(spec.line.zh, { code: lineCode(spec.item, spec.line), rate: app.state.settings.rate, voiceURI: app.state.settings.voiceURI });
   standardRail(app, card);
   return card;

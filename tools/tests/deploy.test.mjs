@@ -37,6 +37,7 @@ const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8');
 const lookup = async (owner) => ({ id: '4242', login: owner }); // pretends to be GitHub saying who you are
 const NOREPLY = '4242+tester@users.noreply.github.com';
 
+const WORKFLOW = 'name: Deploy\non:\n  push:\n    branches: [main]\njobs:\n  build:\n    steps:\n      - run: cp -r index.html js data _site/\n';
 const PROJECT = {
   'index.html': '<h1>ShuaShua</h1>\n<p>hello</p>\n',
   'README.md': '# ShuaShua\nlocal readme\n',
@@ -44,7 +45,7 @@ const PROJECT = {
   'data/youtube.json': '{"updated":"day0","videos":[]}\n',
   'data/subs/index.json': '{"v":1,"subs":{}}\n',
   'data/subs/AAAAAAAAAAA.json': '{"id":"AAAAAAAAAAA"}\n',
-  '.github/workflows/deploy.yml': 'name: Deploy\n',
+  '.github/workflows/deploy.yml': WORKFLOW,
   '.gitignore': 'node_modules\n.venv\n',
   '.cache/secret.txt': 'private\n',
   '.venv/bin/python': 'not for GitHub\n',
@@ -444,7 +445,7 @@ test('the branches the site is built from are read from deploy.yml (inline or da
   assert.deepEqual(deployBranches(path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..')), ['main'], 'the shipped workflow builds from main');
   // a listed second branch is accepted: subtitles go there
   const sb = sandbox();
-  write(sb.dir, '.github/workflows/deploy.yml', 'on:\n  push:\n    branches:\n      - main\n      - develop\n');
+  write(sb.dir, '.github/workflows/deploy.yml', 'on:\n  push:\n    branches:\n      - main\n      - develop\njobs:\n  build:\n    steps: []\n');
   seed(sb);
   git(sb.dir, 'switch', '-q', '-c', 'develop');
   write(sb.dir, 'data/subs/BBBBBBBBBBB.json', '{"id":"BBBBBBBBBBB"}\n');
@@ -467,9 +468,11 @@ async function runDeploy(sb, answers = [], extra = {}) {
     assert.match(q, next[0], `question out of order: ${q}`);
     return next[1];
   };
-  const r = await deploy({ root: sb.dir, ask, say: (m = '') => said.push(m), gh: () => NO_GH, pagesCheck: async () => null, keychain: () => null, lookup, ...extra });
+  const looked = []; // what was asked of the site afterwards (the real one is never contacted from here)
+  const confirm = async (o) => { looked.push(o); return { live: true, secs: 94 }; };
+  const r = await deploy({ root: sb.dir, ask, say: (m = '') => said.push(m), gh: () => NO_GH, pagesCheck: async () => null, keychain: () => null, lookup, confirm, ...extra });
   assert.equal(queue.length, 0, `questions never asked: ${queue.map((x) => x[0])}`);
-  return { ...r, said: said.join('\n'), asked };
+  return { ...r, said: said.join('\n'), asked, looked };
 }
 
 test('deploy, first time (manual path): nothing private is sent, noreply identity, ONE Pages prompt, then the build is started again', async () => {
@@ -639,6 +642,118 @@ test('deploy: a pasted address never keeps a token in it', async () => {
   assert.equal(git(sb.dir, 'config', 'remote.origin.url'), sb.remote);
 });
 
+// ---------- checked before sending, confirmed afterwards ----------
+const BROKEN = WORKFLOW.replace('- run: cp', '- name: Refresh: daily\n        run: cp'); // what stopped every build on 26 December: ": " in unquoted text
+
+test('deploy: it says "live" only when the site has it, and names the step when the build fails', async () => {
+  const sb = sandbox();
+  seed(sb);
+  write(sb.dir, 'js/app.js', 'console.log(7);\n');
+  const r = await runDeploy(sb, []);
+  assert.equal(r.ok, true, r.said);
+  assert.match(r.said, /✓ Live after 94 s/);
+  assert.equal(r.looked[0].sha, git(sb.bare, 'rev-parse', 'main'), 'it asks for exactly the commit GitHub got');
+  assert.equal(r.looked[0].site, `https://tester.github.io/${sb.name}/`);
+  // the build fails: not "done", and `npm run deploy` ends with an error
+  write(sb.dir, 'js/app.js', 'console.log(8);\n');
+  const bad = await runDeploy(sb, [], { confirm: async () => ({ live: false, failed: true, why: 'the step "Check content and logic" failed', url: 'https://github.com/tester/x/actions/runs/1' }) });
+  assert.deepEqual([bad.ok, bad.kind], [false, 'site']);
+  assert.match(bad.said, /did NOT update: the step "Check content and logic" failed/);
+  assert.match(bad.said, /actions\/runs\/1/);
+  assert.doesNotMatch(bad.said, /✓ Live|✓ done/);
+  // not confirmed in time, or Ctrl+C: said as it is, and not an error
+  const late = await runDeploy(sb, [], { confirm: async () => ({ live: false, why: 'not confirmed yet: the site still showed its old version after 5 minutes', url: 'u' }) });
+  assert.equal(late.ok, true);
+  assert.match(late.said, /Not confirmed yet/);
+  const stopped = await runDeploy(sb, [], { confirm: async () => ({ live: false, stopped: true, url: 'u' }) });
+  assert.equal(stopped.ok, true);
+  assert.match(stopped.said, /Stopped waiting/);
+  // --no-wait
+  const quick = await runDeploy(sb, [], { wait: false });
+  assert.deepEqual([quick.ok, quick.looked.length], [true, 0]);
+});
+
+test('deploy: a build file GitHub can\'t read is caught here: nothing is committed or sent, and nothing stays half-added', async () => {
+  const sb = sandbox();
+  seed(sb);
+  const [head, remote] = [git(sb.dir, 'rev-parse', 'HEAD'), git(sb.bare, 'rev-parse', 'main')];
+  write(sb.dir, '.github/workflows/deploy.yml', BROKEN);
+  write(sb.dir, 'js/app.js', 'console.log(9);\n');
+  const r = await runDeploy(sb, []);
+  assert.deepEqual([r.ok, r.kind], [false, 'check'], r.said);
+  assert.match(r.said, /can't read the site's build file.*line 8/);
+  assert.match(r.said, /nothing was sent/);
+  assert.deepEqual([git(sb.dir, 'rev-parse', 'HEAD'), git(sb.bare, 'rev-parse', 'main')], [head, remote]);
+  assert.equal(git(sb.dir, 'diff', '--cached', '--name-only'), '');
+  assert.equal(read(sb.dir, 'js/app.js'), 'console.log(9);\n', 'your edits are untouched');
+  assert.equal(r.looked.length, 0);
+});
+
+test('deploy: a failing test stops it unless you say so; other problems are not up for discussion', async () => {
+  const failing = async () => ({ ok: false, tests: true, problems: ['a test failed, so GitHub would refuse to build the site', 'the feed starts with a video'] });
+  const sb = sandbox();
+  seed(sb);
+  write(sb.dir, 'js/app.js', 'console.log(10);\n');
+  const no = await runDeploy(sb, [[/Send it anyway\?.*\[y\/N\]/, '']], { check: failing });
+  assert.deepEqual([no.ok, no.kind], [false, 'check']);
+  assert.match(no.said, /the feed starts with a video/);
+  assert.equal(onGithub(sb, 'js/app.js'), 'console.log(1);');
+  const go = await runDeploy(sb, [[/Send it anyway\?/, 'y']], { check: failing });
+  assert.equal(go.ok, true, go.said);
+  assert.equal(onGithub(sb, 'js/app.js'), 'console.log(10);');
+});
+
+test('deploy: an exported progress file in the folder never reaches the public repo', async () => {
+  const sb = sandbox();
+  seed(sb);
+  write(sb.dir, 'shuashua-progress-2026-12-26.json', '{\n "app": "shuashua",\n "state": {}\n}\n');
+  write(sb.dir, 'js/app.js', 'console.log(11);\n');
+  const r = await runDeploy(sb, []);
+  assert.equal(r.ok, true, r.said);
+  assert.equal(onGithub(sb, 'js/app.js'), 'console.log(11);');
+  assert.ok(!filesOnGithub(sb).some((f) => /progress/.test(f)), 'left out quietly (.gitignore)');
+  // under another name it is recognised by what is in it
+  write(sb.dir, 'my words.json', '{\n "app": "shuashua",\n "state": {}\n}\n');
+  const r2 = await runDeploy(sb, []);
+  assert.deepEqual([r2.ok, r2.kind], [false, 'check']);
+  assert.match(r2.said, /my words\.json is your own learning progress/);
+  assert.ok(!filesOnGithub(sb).includes('my words.json'));
+});
+
+test('publish: when GitHub can\'t read the build file it already has, that is said, and the subtitles wait here', async () => {
+  const sb = sandbox();
+  write(sb.dir, '.github/workflows/deploy.yml', BROKEN);
+  seed(sb); // the broken file is already on GitHub, as it was on 26 December
+  write(sb.dir, '.github/workflows/deploy.yml', WORKFLOW); // mended here, but the subtitle send doesn't carry code
+  write(sb.dir, 'data/subs/BBBBBBBBBBB.json', '{"id":"BBBBBBBBBBB"}\n');
+  const before = git(sb.bare, 'rev-parse', 'main');
+  const r = await publish(opts(sb));
+  assert.deepEqual([r.ok, r.kind], [false, 'site-stuck'], r.detail);
+  assert.match(r.detail, /line 8/);
+  assert.match(r.detail, /npm run deploy/);
+  assert.equal(git(sb.bare, 'rev-parse', 'main'), before);
+  assert.equal(git(sb.dir, 'status', '--porcelain', '--', 'data/subs'), '?? data/subs/BBBBBBBBBBB.json', 'untouched, for the next send');
+  // npm run deploy sends the mended file, and then subtitles go by themselves again
+  assert.equal((await runDeploy(sb, [])).ok, true);
+  write(sb.dir, 'data/subs/CCCCCCCCCCC.json', '{"id":"CCCCCCCCCCC"}\n');
+  const ok = await publish(opts(sb));
+  assert.equal(ok.ok, true, ok.detail);
+  assert.match(ok.detail, /waiting for the site to update/);
+  assert.doesNotMatch(ok.detail, /your phone gets them/, 'sent is not the same as arrived');
+  assert.equal(ok.sha, git(sb.bare, 'rev-parse', 'main'));
+});
+
+test('publish: a build file mended on GitHub itself comes with the catch-up', async () => {
+  const sb = sandbox();
+  write(sb.dir, '.github/workflows/deploy.yml', BROKEN);
+  seed(sb);
+  elsewhere(sb, { '.github/workflows/deploy.yml': WORKFLOW }, 'mended on github.com');
+  write(sb.dir, 'data/subs/BBBBBBBBBBB.json', '{"id":"BBBBBBBBBBB"}\n');
+  const r = await publish(opts(sb));
+  assert.equal(r.ok, true, r.detail);
+  assert.equal(onGithub(sb, 'data/subs/BBBBBBBBBBB.json'), '{"id":"BBBBBBBBBBB"}');
+});
+
 // ---------- the GitHub CLI (a stand-in program that records what it was asked) ----------
 const FAKE_GH = `#!${process.execPath}
 const fs = require('fs'); const path = require('path'); const cp = require('child_process');
@@ -676,7 +791,7 @@ test('deploy with the GitHub CLI: sign in, create the repo, switch Pages on and 
   const said = [];
   const queue = [[/not signed in/, 'y'], [/Create a public GitHub repo/, 'y'], [/Repo name/, name]];
   const ask = async (q) => { const n = queue.shift(); assert.ok(n, `unexpected question: ${q}`); assert.match(q, n[0]); return n[1]; };
-  const r = await deploy({ root: sb.dir, ask, say: (m = '') => said.push(m), pagesCheck: async () => null, keychain: () => null });
+  const r = await deploy({ root: sb.dir, ask, say: (m = '') => said.push(m), pagesCheck: async () => null, keychain: () => null, confirm: async () => ({ live: true, secs: 1 }) });
   assert.equal(r.ok, true, said.join('\n'));
   const c = calls().map((a) => a.join(' '));
   assert.ok(c.some((x) => /^auth login .*--scopes workflow/.test(x)), c.join('\n'));
@@ -738,4 +853,49 @@ test('the Action does not need Python models or a .venv to pass npm test', () =>
   assert.match(yml, /npm test/);
   assert.doesNotMatch(yml, /setup\.mjs|npm run setup|\.venv|pip install|faster-whisper|llama/i, 'CI must not install models');
   assert.match(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', '.gitignore'), 'utf8'), /\.venv/);
+});
+
+// ---------- one program at a time in the folder's git ----------
+test('deploy: an automatic send while the checks run waits its turn, and the code really goes out', async () => {
+  const sb = sandbox();
+  seed(sb);
+  elsewhere(sb, { 'data/youtube.json': '{"updated":"daily job","videos":[]}\n' }); // so a send would have to rebase
+  write(sb.dir, 'js/app.js', 'console.log(20);\n');
+  write(sb.dir, 'index.html', '<h1>new</h1>\n');
+  write(sb.dir, 'data/subs/BBBBBBBBBBB.json', '{"id":"BBBBBBBBBBB"}\n');
+  let meanwhile = null;
+  const check = async () => { meanwhile = await publish(opts(sb)); return { ok: true, tested: true }; }; // the dev server, during the tests
+  const r = await runDeploy(sb, [], { check });
+  assert.equal(r.ok, true, r.said);
+  assert.equal(onGithub(sb, 'js/app.js'), 'console.log(20);');
+  assert.equal(onGithub(sb, 'index.html'), '<h1>new</h1>');
+  assert.deepEqual([meanwhile.ok, meanwhile.kind], [false, 'locked']);
+  assert.match(meanwhile.detail, /npm run deploy/);
+  assert.equal(onGithub(sb, 'data/subs/BBBBBBBBBBB.json'), '{"id":"BBBBBBBBBBB"}');
+  assert.equal(git(sb.dir, 'status', '--porcelain'), '', 'nothing left behind');
+  write(sb.dir, 'data/subs/CCCCCCCCCCC.json', '{"id":"CCCCCCCCCCC"}\n');
+  const after = await publish(opts(sb));
+  assert.equal(after.ok, true, after.detail);
+});
+
+test('deploy waits for a send that is under way, and what a stopped program left behind holds nothing up', async () => {
+  const sb = sandbox();
+  seed(sb);
+  const lock = path.join(sb.dir, '.cache', 'git.lock');
+  write(sb.dir, '.cache/git.lock', String(process.pid)); // a program that is running
+  assert.equal((await publish(opts(sb))).kind, 'locked');
+  write(sb.dir, 'js/app.js', 'console.log(21);\n');
+  const held = setTimeout(() => fs.rmSync(lock), 1200);
+  const r = await runDeploy(sb, []);
+  clearTimeout(held);
+  assert.equal(r.ok, true, r.said);
+  assert.match(r.said, /waiting/);
+  assert.equal(onGithub(sb, 'js/app.js'), 'console.log(21);');
+  assert.ok(!fs.existsSync(lock), 'given back');
+  const gone = spawnSync(process.execPath, ['-e', '']).pid; // a program that has ended
+  write(sb.dir, '.cache/git.lock', String(gone));
+  write(sb.dir, 'data/subs/BBBBBBBBBBB.json', '{"id":"BBBBBBBBBBB"}\n');
+  const p = await publish(opts(sb));
+  assert.equal(p.ok, true, p.detail);
+  assert.ok(!fs.existsSync(lock));
 });

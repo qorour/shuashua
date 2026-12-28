@@ -6,6 +6,12 @@
 //                    seen (times shown) · pass (shown, not looked up) · looks (lookups) · last · first
 //                    wild (light reviews from videos since your last real answer) · dueTap (when you looked
 //                    it up while it was due for review)
+//                    la   when the current gap started: your last real answer, or the look-up that cut it short
+//                    at   your last answer of any kind · a1 your first one (1: before this was written down) · tap when you
+//                    last tapped it
+//                    was  the gap a known word had when you tapped it · parked  resting (missed too often)
+//                    chose when you last set its status by hand · bulk when the app did it for you (setup check)
+// Old saves have none of the last eight: everything here works without them.
 import { isStarred } from './stars.js';
 
 export const UNSEEN = 0, LEARNING = 1, KNOWN = 2, IGNORED = 3;
@@ -14,6 +20,11 @@ const HOUR = 36e5;
 const MIN = 6e4;
 export const KNOWN_AFTER_DAYS = 21; // interval at which a learning word graduates to "known"
 export const STAR_PACE = 0.6; //       ⭐ starred words: review gaps grow at 60% of the usual pace
+export const STICKY_AFTER = 4; //      misses after which a review card helps before it asks
+export const PARK_AFTER = 7; //        misses after which a word rests until you tap it again (⭐ starred ones never rest)
+export const PORTION = 20; //          words in a day's portion…
+export const PORTION_NEW = 8; //       …of which this many at most are words you've never been asked
+const STALE_DAYS = 45; // a word tapped once, never answered and not seen since this long is left alone
 
 export function rec(state, zh) {
   return state.words[zh] || null;
@@ -53,16 +64,44 @@ export function pKnown(state, zh, wordLevel) {
  */
 export const isReviewDue = (r, now = Date.now()) => r?.s === LEARNING && r.due <= now + 6 * HOUR;
 
+/** When the current gap started. Old records don't say: work it out from when the next review was planned. */
+const gapStart = (r) => r.la ?? (r.iv > 0 ? r.due - r.iv * DAY : 0);
+/** You needed the meaning before the gap was over: carry on from a much shorter one. */
+const cutShort = (iv) => Math.max(1, round1(iv * 0.4));
+const round1 = (x) => Math.round(x * 10) / 10;
+
+/** You tapped a resting word: back in the queue, with a few more tries before it rests again. */
+function unpark(r) {
+  if (!r.parked) return;
+  delete r.parked;
+  r.lapses = Math.min(r.lapses, STICKY_AFTER);
+}
+
 /** You tapped a word to see what it means. */
 export function lookup(state, zh, now = Date.now()) {
   const r = ensure(state, zh, now);
+  const wasDue = isReviewDue(r, now);
   r.looks++;
   r.last = now;
-  // It was due for review (after you had already learned it once) and you needed to look it up:
-  // remembered for "reviews in the wild" below.
-  if (isReviewDue(r, now) && r.iv > 0) r.dueTap = now;
+  r.tap = now;
+  unpark(r);
+  // It was due for review (after you had already learned it once) and you needed to look it up: remembered for
+  // "reviews in the wild" below. (Not when it's only due because you tapped it a moment ago.)
+  const gapJustCut = r.iv > 0 && now - gapStart(r) < DAY / 4;
+  if (wasDue && r.iv > 0 && !gapJustCut) r.dueTap = now;
   if (r.s === UNSEEN) { r.s = LEARNING; r.iv = 0; r.due = now + 10 * MIN; }
-  else if (r.s === LEARNING) r.due = Math.min(r.due || Infinity, now + 10 * MIN);
+  else if (r.s === LEARNING) {
+    // Forgotten before it was due: the long gap didn't hold. (Tapping it again right after doesn't cut it twice.)
+    if (!wasDue && r.iv >= 1 && now - gapStart(r) > DAY / 2) { r.iv = cutShort(r.iv); r.la = now; }
+    r.due = Math.min(r.due || Infinity, now + 10 * MIN);
+  } else if (r.s === KNOWN) {
+    // The app thought you knew it: back to learning. If the tap was only to hear it, two quick answers bring it back.
+    r.was = r.iv;
+    r.s = LEARNING;
+    r.iv = 1;
+    r.la = now;
+    r.due = now + DAY;
+  }
   return r;
 }
 
@@ -81,27 +120,60 @@ export function expose(state, words, looked = new Set(), now = Date.now(), { rew
   }
 }
 
-/** Spaced-repetition grade: 0 again · 1 hard · 2 good · 3 easy. */
+/**
+ * Spaced-repetition grade: 0 again · 1 hard · 2 good · 3 easy. What an answer proves depends on when it comes:
+ *   too soon   (before half the gap is over, or just after you read the meaning) the gap doesn't grow, so cramming
+ *              can't make a word "known"
+ *   on time    the gap grows by the word's ease: 1, 3, 7.5, 18.8, 47 days
+ *   late       remembering it for longer than planned counts for more
+ * A word you ignored stays ignored: a card planned or shown before that choice can still be answered.
+ */
 export function grade(state, zh, q, now = Date.now()) {
   const r = ensure(state, zh, now);
+  if (r.s === IGNORED) return r;
+  const iv = r.iv;
+  const passed = iv > 0 ? Math.max(0, (now - gapStart(r)) / DAY) : 0; // days since the gap started
+  const justRead = Boolean(r.dueTap) && now - r.dueTap < DAY / 2; // looked up while it was due: the meaning was just on screen
+  // Is this its first answer ever? One you answered before a1 was written down, or marked "known", isn't a new word.
+  r.a1 ??= r.reps || r.s === KNOWN ? 1 : now;
   r.reps++;
   r.last = now;
+  r.at = now;
   r.wild = 0; // a real answer: light reviews from videos start counting again from here
   delete r.dueTap; // and a tap on this word while it was due is settled by that answer (no second slip when the video card closes)
   if (q === 0) {
     r.lapses++;
     r.ease = Math.max(1.3, r.ease - 0.2);
     r.iv = 0;
+    r.la = now;
     r.due = now + 10 * MIN;
     r.s = LEARNING;
+    delete r.was;
+    if (r.lapses >= PARK_AFTER) r.parked = true; // more of the same doesn't help: it rests until you meet and tap it again
     return r;
   }
-  if (q === 1) { r.iv = r.iv < 1 ? 0.5 : Math.max(1, r.iv * 1.2); r.ease = Math.max(1.3, r.ease - 0.15); }
-  else if (q === 2) r.iv = r.iv < 1 ? 1 : r.iv < 3 ? 3 : r.iv * r.ease;
-  else { r.iv = r.iv < 1 ? 4 : r.iv * r.ease * 1.3; r.ease += 0.15; }
+  if (iv >= 1 && justRead) {
+    r.iv = cutShort(iv);
+    r.la = now;
+    r.due = now + r.iv * DAY;
+    return r;
+  }
+  if (iv >= 0.5 && passed < 0.5 * iv) {
+    r.due = Math.max(now + DAY / 2, gapStart(r) + iv * DAY);
+    return r;
+  }
+  const late = Math.max(0, Math.min(passed, 4 * iv) - iv);
+  let next;
+  if (r.was) { next = Math.max(3, r.was * [0, 0.25, 0.5, 1][q]); delete r.was; } // you did know it: most of the old gap comes back
+  else if (q === 1) next = iv < 1 ? 0.5 : iv * 1.2;
+  else if (q === 2) next = iv < 1 ? 1 : Math.max(3, (iv + late / 2) * r.ease);
+  else next = iv < 1 ? 4 : (iv + late) * r.ease * 1.3;
+  if (q === 1) r.ease = Math.max(1.3, r.ease - 0.15);
+  if (q === 3) r.ease += 0.15;
   // ⭐ A word you starred comes back sooner: its gaps grow at a slower pace (so it also takes longer to count as known).
-  if (isStarred(state, zh)) r.iv = Math.max(0.3, r.iv * STAR_PACE);
-  r.iv = Math.round(r.iv * 10) / 10;
+  if (isStarred(state, zh) && iv >= 1 && next > iv) next = iv + (next - iv) * STAR_PACE;
+  r.iv = round1(next);
+  r.la = now;
   r.due = now + r.iv * DAY;
   r.s = r.iv >= KNOWN_AFTER_DAYS ? KNOWN : LEARNING;
   return r;
@@ -174,6 +246,7 @@ function lapse(r, now) {
   r.due = now + 10 * MIN;
   r.wild = 0;
   delete r.dueTap;
+  delete r.was;
   r.last = now;
 }
 
@@ -231,22 +304,109 @@ export function watchedSubtitles(state, { vid = null, words = [], lines = [], lo
   return out;
 }
 
-/** Explicit choice from the word sheet / check-in cards. */
-export function setStatus(state, zh, s, now = Date.now()) {
+/**
+ * Explicit choice from the word sheet / check-in cards. `bulk`: the app decided, not you (the setup check marking a
+ * word you didn't pick yourself, or a word in no dictionary being left out of your reviews). Combining two devices (js/merge.js) goes by the difference: a choice of yours (chose) stands like an
+ * answer, a mark (bulk) never beats one.
+ */
+export function setStatus(state, zh, s, now = Date.now(), { bulk = false } = {}) {
   const r = ensure(state, zh, now);
+  if (bulk) { r.bulk = now; delete r.chose; } else { r.chose = now; delete r.bulk; }
   r.s = s;
-  if (s === KNOWN) { r.iv = Math.max(r.iv, 30); r.due = now + r.iv * DAY; }
-  if (s === LEARNING) { r.iv = Math.min(r.iv, 1); r.due = now; }
+  if (s === KNOWN) { r.iv = Math.max(r.iv, r.was || 0, 30); r.due = now + r.iv * DAY; }
+  if (s === LEARNING) { r.iv = Math.min(r.iv, 1); r.due = now; r.last = now; }
   if (s === UNSEEN) { r.iv = 0; r.due = 0; }
+  if (r.iv > 0) r.la = now; // the gap counts from this choice
+  delete r.was;
+  unpark(r);
   return r;
 }
 
-/** Words due for review, ⭐ starred ones first, then the most overdue. */
+// ── what to review, and in which order ──────────────────────────────────────
+/** Missed too often and resting: out of the reviews until you tap it again. A ⭐ star means "keep asking me". */
+const isResting = (state, zh, r) => Boolean(r.parked) && !isStarred(state, zh);
+const isDue = (state, zh, r, now) => r.s === LEARNING && r.due <= now && !isResting(state, zh, r);
+
+/** Every word due for review, ⭐ starred ones first, then the most overdue (the Words page's "Due" list). */
 export function dueWords(state, now = Date.now()) {
   return Object.entries(state.words)
-    .filter(([, r]) => r.s === LEARNING && r.due <= now)
+    .filter(([zh, r]) => isDue(state, zh, r, now))
     .sort((a, b) => (isStarred(state, b[0]) - isStarred(state, a[0])) || a[1].due - b[1].due)
     .map(([zh]) => zh);
+}
+
+/**
+ * The words due for review in the order to ask them. You tap more words than you can ever answer, so the order
+ * decides what you end up knowing:
+ *   1. words you've started (and ⭐ starred ones), the ones only just due first: they are still in your head, and
+ *      finishing a word is worth more than touching a new one. Starred words count as half as late.
+ *   2. then words you were never asked: looked up most often first, then the ones you tapped last.
+ * Words that are resting, or were tapped once long ago and never seen since, stay out.
+ */
+export function reviewQueue(state, now = Date.now()) {
+  const started = [];
+  const fresh = [];
+  for (const zh of Object.keys(state.words)) {
+    const r = state.words[zh];
+    if (!isDue(state, zh, r, now)) continue;
+    const star = isStarred(state, zh);
+    if (r.reps > 0 || star) started.push({ zh, late: ((now - r.due) / DAY / Math.max(1, r.iv)) * (star ? 0.5 : 1) });
+    else {
+      const last = Math.max(r.last, r.first || 0); // (words flagged at setup by the older app were never "touched")
+      if (r.looks > 1 || now - last <= STALE_DAYS * DAY) fresh.push({ zh, looks: r.looks, last });
+    }
+  }
+  started.sort((a, b) => a.late - b.late);
+  fresh.sort((a, b) => b.looks - a.looks || b.last - a.last);
+  return [...started, ...fresh].map((x) => x.zh);
+}
+
+const dayStart = (now) => new Date(now).setHours(0, 0, 0, 0);
+/** The start of the day after the one that starts at t0. (1.5: safe on the days the clocks change.) */
+const nextDay = (t0) => dayStart(t0 + 1.5 * DAY);
+
+/**
+ * Today's share of the reviews: 20 words a day wherever you answer them (the feed's quizzes count too), at most 8 of
+ * them words you've never been asked. This is the number on the badge: one you can reach, not everything you ever
+ * tapped. → { words: in the order to ask them, left: how many, done: words answered today }
+ */
+export function todayPortion(state, now = Date.now()) {
+  const t0 = dayStart(now);
+  const end = nextDay(t0);
+  // Only times inside today: an answer stamped later was given while the device's date was set ahead.
+  const today = (t) => t >= t0 && t < end;
+  let done = 0;
+  let fresh = PORTION_NEW;
+  for (const zh of Object.keys(state.words)) {
+    const r = state.words[zh];
+    if (!today(r.at)) continue;
+    done++;
+    if (today(r.a1)) fresh--;
+  }
+  const words = [];
+  const room = PORTION - done;
+  if (room > 0) {
+    for (const zh of reviewQueue(state, now)) {
+      if (!state.words[zh].reps && fresh-- <= 0) continue;
+      words.push(zh);
+      if (words.length >= room) break;
+    }
+  }
+  return { words, left: words.length, done };
+}
+
+/** How today went, for the end of a round: words answered, how many of them you got right last time, back tomorrow. */
+export function daySummary(state, now = Date.now()) {
+  const t0 = dayStart(now);
+  const tomorrow = nextDay(t0);
+  const end = nextDay(tomorrow);
+  const out = { asked: 0, right: 0, tomorrow: 0 };
+  for (const zh of Object.keys(state.words)) {
+    const r = state.words[zh];
+    if (r.at >= t0 && r.at < tomorrow) { out.asked++; if (r.iv > 0) out.right++; }
+    if (r.s === LEARNING && !isResting(state, zh, r) && r.due >= tomorrow && r.due < end) out.tomorrow++;
+  }
+  return out;
 }
 
 export const learningWords = (state) => Object.entries(state.words).filter(([, r]) => r.s === LEARNING).map(([zh]) => zh);
@@ -263,9 +423,9 @@ export function applyPlacement(state, results, wordsByLevel, now = Date.now()) {
     if (!r || !r.shown.length) break;
     const known = r.shown.filter((w) => !r.unknown.has(w)).length / r.shown.length;
     if (known >= 0.85) {
-      for (const w of wordsByLevel[L]) if (!r.unknown.has(w) && status(state, w) === UNSEEN) setStatus(state, w, KNOWN, now);
+      for (const w of wordsByLevel[L]) if (!r.unknown.has(w) && status(state, w) === UNSEEN) setStatus(state, w, KNOWN, now, { bulk: true });
     } else {
-      for (const w of r.shown) if (!r.unknown.has(w)) setStatus(state, w, KNOWN, now);
+      for (const w of r.shown) if (!r.unknown.has(w)) setStatus(state, w, KNOWN, now, { bulk: true });
     }
     for (const w of r.unknown) { const x = setStatus(state, w, LEARNING, now); x.due = now; }
     level = L - 1 + known;

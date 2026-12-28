@@ -13,6 +13,8 @@ export function momentPlayer(app, clip, { label: idle = 'Hear it in the video', 
   const win = momentWindow(clip);
   if (!win) return null;
   let player = null;
+  let ready = false; // the player takes orders (before that, YouTube's has no methods to give them to)
+  let asked = 0; // the epoch at your last tap: not the current one means you have moved on since
   let busy = false; // the YouTube API is loading
   let poll = null;
   let epoch = 0; // bumped when you leave, so a player that was still loading does not start by itself
@@ -53,7 +55,9 @@ export function momentPlayer(app, clip, { label: idle = 'Hear it in the video', 
   async function play() {
     if (busy) return;
     app.tts?.cancel?.(); // the word being spoken must not talk over the clip
+    asked = epoch;
     if (player) {
+      if (!ready) { say('Loading the clip…'); return; } // it plays as soon as it is ready
       say('');
       applySound();
       player.loadVideoById({ videoId: win.vid, startSeconds: win.start, endSeconds: win.end });
@@ -75,11 +79,12 @@ export function momentPlayer(app, clip, { label: idle = 'Hear it in the video', 
       width: '100%',
       height: '100%',
       playerVars: {
-        autoplay: 1, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, iv_load_policy: 3, cc_load_policy: 0, hl: 'zh-CN',
+        autoplay: 0, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, iv_load_policy: 3, cc_load_policy: 0, hl: 'zh-CN',
         mute: soundOn() ? 0 : 1, origin: location.origin, start: Math.floor(win.start), end: Math.ceil(win.end),
       },
       events: {
-        onReady: () => { applySound(); player.playVideo(); watchStall(); },
+        // Started here, not by YouTube itself: swiped away while it loaded, it must not talk over the next card.
+        onReady: () => { ready = true; if (asked !== epoch) { say(''); return; } applySound(); player.playVideo(); watchStall(); },
         onStateChange: (e) => {
           if (e.data === 1) { say(soundOn() ? 'Playing…' : 'Playing without sound (your sound setting is off).'); watchEnd(); }
           if (e.data === 0) finish();
@@ -100,6 +105,7 @@ export function momentPlayer(app, clip, { label: idle = 'Hear it in the video', 
     clearTimeout(stallTimer);
     try { player?.destroy?.(); } catch { /* already gone */ }
     player = null;
+    ready = false;
     busy = false;
     frame.replaceChildren();
     frame.hidden = true;

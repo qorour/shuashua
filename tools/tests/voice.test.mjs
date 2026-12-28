@@ -407,3 +407,51 @@ test('speech: on the PC, a word with no recording is recorded once, played, and 
   assert.deepEqual(tts.recordedFor('葡萄', 'w'), { f: 'x/fedcba654321' });
   assert.ok(tts.allFiles().includes('x/fedcba654321'), '"Save all audio for offline" includes them');
 });
+
+// ── what may go to GitHub (the repo is public) ──────────────────────────────
+const recorder = async (name, extra = {}) => {
+  const dir = path.join(T, name);
+  const opts = { cmd: [process.execPath, FAKE_TTS], enabled: true, dir: path.join(dir, 'x'), indexFile: path.join(dir, 'audio-more.json'), localDir: path.join(dir, 'local'), ...extra };
+  const listed = () => (fs.existsSync(opts.indexFile) ? Object.keys(JSON.parse(fs.readFileSync(opts.indexFile, 'utf8')).items) : []);
+  const shared = () => (fs.existsSync(opts.dir) ? fs.readdirSync(opts.dir) : []);
+  return { say: await createSay(opts), opts, listed, shared };
+};
+
+test('say: text of yours is recorded for this PC only: neither listed nor in the folder that goes to GitHub', async () => {
+  const dictDir = path.join(T, 'say3-dict', 'cedict');
+  await writeDict('鳳梨酥 凤梨酥 [feng4 li2 su1] /pineapple cake/\n', dictDir);
+  process.env.CEDICT_DIR = dictDir;
+  try {
+    const { say, opts, listed, shared } = await recorder('say3');
+    const yours = '小王，我的新地址是和平路十二号'; // narrating a card made from a pasted message
+    const r = await say.say(yours, 'n');
+    assert.deepEqual(r, { ok: true, f: `x/${fileId(VOICES.n, yours)}` }, 'it plays like any other');
+    assert.ok(fs.existsSync(path.join(opts.localDir, `${fileId(VOICES.n, yours)}.mp3`)));
+    assert.equal((await say.say('王小明欧阳', 'w')).ok, true); // a "word" no dictionary knows: a name, or a whole line
+    assert.equal((await say.say('我明天去看他', 'w')).ok, true);
+    assert.deepEqual([listed(), shared()], [[], []]);
+    assert.deepEqual(await say.say(yours, 'n'), r, 'kept: not recorded again');
+    assert.equal(say.status().made, 3);
+    // what ships with the app, and single words, go along to the phone
+    const { items } = await import('../../js/content.js');
+    const line = items[0].lines[0];
+    assert.equal((await say.say(line.zh, 'f')).ok, true);
+    assert.equal((await say.say('学习', 'w')).ok, true);
+    assert.equal((await say.say('凤梨酥', 'w')).ok, true, 'a word of the full dictionary');
+    assert.deepEqual(listed().sort(), [`f|${line.zh}`, 'w|学习', 'w|凤梨酥'].sort());
+    assert.equal(shared().length, 3);
+  } finally { delete process.env.CEDICT_DIR; }
+});
+
+test('say: a line recorded before they were kept apart leaves what goes to GitHub at the next start', async () => {
+  const { opts, listed, shared } = await recorder('say4');
+  const yours = '我的银行在和平路';
+  fs.mkdirSync(opts.dir, { recursive: true });
+  fs.writeFileSync(path.join(opts.dir, '0123456789ab.mp3'), 'yours');
+  fs.writeFileSync(path.join(opts.dir, 'abcdef123456.mp3'), 'word');
+  fs.writeFileSync(opts.indexFile, JSON.stringify({ v: 1, items: { [`n|${yours}`]: { f: 'x/0123456789ab' }, 'w|显然': { f: 'x/abcdef123456' } } }));
+  const say = await createSay(opts);
+  assert.deepEqual([listed(), shared()], [['w|显然'], ['abcdef123456.mp3']]);
+  assert.equal(fs.readFileSync(path.join(opts.localDir, '0123456789ab.mp3'), 'utf8'), 'yours');
+  assert.deepEqual(await say.say(yours, 'n'), { ok: true, f: 'x/0123456789ab' }, 'still yours to hear');
+});

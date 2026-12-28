@@ -107,15 +107,78 @@ export const subsCount = () => Object.values(INDEX).filter((e) => hasSubs({ subI
 
 const cache = new Map();
 const validWin = (w) => Array.isArray(w) && w.length >= 2 && Number.isFinite(w[0]) && Number.isFinite(w[1]) && w[1] > w[0];
+
+// ── long lines, cut to size ─────────────────────────────────────────────────
+// A subtitle line may be a whole breathless sentence: on a phone that is three rows or more, and hides the video. So
+// a long line is shown in parts of about two rows, cut between words (after a comma when there is one near), each on
+// screen for its share of the time. Done here, on loading, so subtitles never have to be made again for it.
+const LINE_UNITS = 18; //  about two rows on a phone, counted in hanzi
+const NARROW_UNITS = 14; // the same on a phone under 360 px wide
+const MIN_PART_SECS = 0.9; // never so many parts that they flash by
+const STOP = /[，。！？；：、,.!?;:…]$/; // a good place to cut is right after one of these
+const STOP_BONUS = 5.4; //   how far (in hanzi) from the even cut it may be
+const OPEN = /^[《（“‘「『【(\[]/; //  an opening bracket or quote belongs to what follows it
+const tokenUnits = (t) => (t.t === 'w' ? [...t.zh].reduce((n, c) => n + (/[\u3400-\u9fff\uf900-\ufaff]/.test(c) ? 1 : 0.55), 0)
+  : [...t.text].reduce((n, c) => n + (/[\u3000-\u303f\uff00-\uffef]/.test(c) ? 1 : 0.5), 0));
+const sum = (ns) => ns.reduce((a, b) => a + b, 0);
+
+/** How long a part may be on this screen (bigger text in Settings means fewer words fit). */
+export function lineUnits() {
+  if (typeof document === 'undefined' || typeof innerWidth !== 'number') return LINE_UNITS;
+  const scale = Number(document.documentElement?.style?.getPropertyValue?.('--fs')) || 1;
+  return (innerWidth < 360 ? NARROW_UNITS : LINE_UNITS) / Math.max(1, scale);
+}
+
+/**
+ * One line → the parts to show it in: itself when it is short enough. Each part has its own words and its own times
+ * (its share of the line's, by length), the whole English line, and says which part it is: `part` of `parts`.
+ */
+export function splitCue(cue, max = LINE_UNITS) {
+  const { start, end, tokens, en } = cue;
+  const sizes = tokens.map(tokenUnits);
+  const total = sum(sizes);
+  const n = Math.min(Math.ceil(total / max), Math.max(1, Math.floor((end - start) / MIN_PART_SECS)));
+  if (n < 2 || cue.parts) return [cue];
+  const cuts = [0];
+  for (let k = 1; k < n; k++) {
+    const target = (total * k) / n;
+    let best = null;
+    for (let i = cuts.at(-1) + 1, at = sum(sizes.slice(0, i)); i < tokens.length; at += sizes[i], i++) {
+      // Never just before punctuation: it belongs to the words it follows.
+      if (tokens[i].t === 'p' && !OPEN.test(tokens[i].text)) continue;
+      const before = tokens[i - 1];
+      const cost = Math.abs(at - target) - (before.t === 'p' && STOP.test(before.text) ? STOP_BONUS : 0);
+      if (!best || cost < best.cost) best = { i, cost };
+    }
+    if (best) cuts.push(best.i);
+  }
+  if (cuts.length < 2) return [cue];
+  let at = 0;
+  return cuts.map((from, part) => {
+    const words = tokens.slice(from, cuts[part + 1]);
+    const a = start + ((end - start) * at) / total;
+    at += sum(sizes.slice(from, cuts[part + 1]));
+    const b = part === cuts.length - 1 ? end : start + ((end - start) * at) / total;
+    return { start: Math.round(a * 100) / 100, end: Math.round(b * 100) / 100, tokens: words, en, part, parts: cuts.length };
+  });
+}
+
+/** A video's lines with the long ones in parts (keeps `win`, see parse). */
+export function splitCues(cues, max = lineUnits()) {
+  const out = cues.flatMap((c) => splitCue(c, max));
+  if (cues.win) out.win = cues.win;
+  return out;
+}
+
 /** A record's lines as tap-able cues. A long video's record also says which stretch was subtitled: `cues.win`. */
 const parse = (rec) => {
   const cues = rec?.cues?.map(([start, end, line, en]) => ({ start, end, tokens: parseLine(line), en })) || null;
   if (cues && validWin(rec.win)) cues.win = [rec.win[0], rec.win[1]];
-  return cues;
+  return cues && splitCues(cues);
 };
 
 /**
- * → [{ start, end, tokens, en }] (times are in the video's own timeline) or null.
+ * → [{ start, end, tokens, en, part?, parts? }] (times are in the video's own timeline) or null.
  * A miss is remembered for a few minutes so a card doesn't keep asking; `fresh` asks again right now.
  */
 export function loadSubs(vid, { fresh = false } = {}) {

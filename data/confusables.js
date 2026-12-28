@@ -1,0 +1,33 @@
+// Words that are easy to mix up: they sound the same, look alike or mean nearly the same. A quiz puts one next to the
+// other as a wrong answer, and after a mix-up shows both with the line here. [word, word, how to tell them apart]
+// Both words must be in data/dict.js. Never used in "fill the gap" quizzes, where both could be right.
+export default [
+  ['买', '卖', 'Same sound, different tone. 卖 (sell) has the extra 十 on top.'],
+  ['在', '再', 'Both are zài. 在 is about where, 再 is about once more.'],
+  ['做', '坐', 'Both are zuò. 坐 shows two people 人 sitting on the ground 土.'],
+  ['带', '戴', 'Both are dài. You bring 带 a bag, you wear 戴 a hat or glasses.'],
+  ['以前', '以后', '前 is in front, so before. 后 is behind, so after.'],
+  ['已经', '以前', '已经 goes before a verb: it already happened. 以前 is a time: before now.'],
+  ['会', '能', '会 is a skill you learned. 能 is being able to right now.'],
+  ['认识', '知道', '认识 is for people and characters. 知道 is for facts.'],
+  ['还是', '或者', '还是 is the "or" in a question. 或者 is the "or" in a statement.'],
+  ['拿', '那', '拿 (ná, take) has a hand 手 at the bottom. 那 (nà) points: that one.'],
+  ['哪', '那', '哪 (nǎ) has a mouth 口: it asks "which?". 那 (nà) answers: that.'],
+  ['时候', '时间', '时候 is a moment, when something happens. 时间 is an amount of time.'],
+  ['左边', '右边', '左 (left) has 工 inside. 右 (right) has a mouth 口.'],
+  ['快', '块', 'Both are kuài. 快 (fast) has the heart 忄, 块 (piece, yuan) has the earth 土.'],
+  ['近', '进', 'Both are jìn. 近 is close by, 进 is going in.'],
+  ['喝', '渴', '喝 (hē, drink) has a mouth 口. 渴 (kě, thirsty) has water 氵: you want water.'],
+  ['大', '太', '太 (tài, too) is 大 with one more dot: more than big.'],
+  ['我', '找', '找 (zhǎo, look for) is missing the small stroke on top of 我.'],
+  ['从', '离', '从 is where something starts. 离 is how far away it is.'],
+  ['睡觉', '觉得', 'The same 觉, read jiào in 睡觉 (sleep) and jué in 觉得 (feel).'],
+  ['帮助', '帮忙', 'You can 帮助 someone. 帮忙 never has the person after it.'],
+  ['一点儿', '有点儿', '有点儿 goes before the word and often complains: 有点儿贵. 一点儿 goes after it.'],
+  ['洗', '先', '洗 (xǐ, wash) is 先 (xiān, first) with water 氵.'],
+  ['教', '叫', 'jiāo and jiào: same sound, different tone. 叫 calls with its mouth 口.'],
+  ['更', '最', '更 is more than another one. 最 is the most of all.'],
+  ['以为', '认为', '以为 is what you thought, but it was wrong. 认为 is your opinion.'],
+  ['电脑', '电视', '脑 is a brain, so 电脑 is an "electric brain". 视 is to watch.'],
+  ['特别', '非常', '特别 can also mean "special". 非常 only means "very".'],
+];

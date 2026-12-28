@@ -535,6 +535,136 @@ test('service: rate limits and bot checks pause, so do repeated failures; a gone
   });
 });
 
+test('service: no internet is not a failure: nothing is counted or refused, and the same video goes first when it is back', async () => {
+  const dir = await tmp('offline');
+  const calls = path.join(dir, 'calls.log');
+  await withEnv(fakeEnv({ FAKE_OFFLINE: '1', FAKE_YTDLP_LOG: calls }), async () => {
+    const svc = await makeService(dir, { offlineMs: 40 });
+    const tried = () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').map((l) => JSON.parse(l).id) : []);
+    try {
+      svc.want([english[0], english[1], english[2]], { level: 2.5 });
+      assert.ok(await until(() => tried().length >= 4), 'it keeps trying by itself');
+      const st = svc.status();
+      assert.equal(st.offline, true);
+      assert.equal(st.paused, false, 'three "failures" in a row would have paused it for 10 minutes');
+      assert.deepEqual([st.today, st.session.failed, st.lastError], [0, 0, null], 'not one of today\'s 400 is used up');
+      assert.deepEqual([...new Set(tried())], [english[0]], 'the best pick stays first; the others are not burned through');
+      delete process.env.FAKE_OFFLINE;
+      assert.ok(await until(() => svc.status().session.made === 3), 'and then all of them are made');
+      assert.equal(svc.status().offline, false);
+      assert.equal(svc.status().today, 3);
+      assert.equal(tried().filter((id, i, all) => id !== all[i - 1])[0], english[0]);
+      // a video somebody is waiting for is answered once the connection is back, not refused
+      process.env.FAKE_OFFLINE = '1';
+      const waiting = svc.request(english[3]);
+      assert.ok(await until(() => svc.status().offline));
+      delete process.env.FAKE_OFFLINE;
+      assert.equal((await waiting).status, 'ok');
+    } finally { await svc.stop(); await fs.rm(dir, { recursive: true, force: true }); }
+  });
+});
+
+test('service: after the PC slept, a pause for failures is over; one YouTube asked for is not', async () => {
+  const realNow = Date.now;
+  for (const [env, stays] of [[{ FAKE_BROKEN: '1' }, false], [{ FAKE_429: '1' }, true]]) {
+    const dir = await tmp('slept');
+    await withEnv(fakeEnv(env), async () => {
+      const svc = await makeService(dir, { tickMs: 60 });
+      try {
+        for (const id of english.slice(0, stays ? 1 : 3)) await svc.request(id);
+        assert.ok(svc.status().paused && svc.status().pausedMins >= 10);
+        assert.equal(svc.status().pausedBy, stays ? 'youtube' : 'failures');
+        await sleep(200);
+        assert.equal(svc.status().paused, true, 'awake: the pause just runs');
+        const jump = 3 * 60e3; // the lid was closed for three minutes: the clock jumps, the timers didn't run
+        Date.now = () => realNow() + jump;
+        assert.equal(await until(() => !svc.status().paused, 600), !stays);
+      } finally { Date.now = realNow; await svc.stop(); await fs.rm(dir, { recursive: true, force: true }); }
+    });
+  }
+});
+
+test('service: after a send it looks whether the site has it, without holding up subtitles; a failed build stops further sends', async () => {
+  const dir = await tmp('site');
+  let head = 'a'.repeat(40);
+  const sends = [];
+  let answer = null; // what the site will turn out to say
+  const site = {
+    gitInfo: async () => ({ repo: true, remote: 'https://github.com/tester/x.git', branch: 'main', site: 'https://tester.github.io/x/', owner: 'tester', name: 'x' }),
+    git: async (args) => ({ code: args.includes('HEAD') ? 0 : 1, out: `${head}\n` }),
+    publish: async () => { sends.push(head); return { ok: true, files: 1, sha: head, what: 'sent 1 subtitle file', detail: 'sent 1 subtitle file; waiting for the site to update' }; },
+    confirmLive: () => new Promise((resolve) => { answer = resolve; }),
+  };
+  await withEnv(fakeEnv(), async () => {
+    const svc = await makeService(dir, { site });
+    try {
+      const r = await svc.publishNow();
+      assert.equal(r.ok, true);
+      assert.equal(svc.status().sent.live, 'building', '"sent" is not called done yet');
+      assert.equal((await svc.request(english[0])).status, 'ok', 'subtitles go on being made meanwhile');
+      answer({ live: true, secs: 94 });
+      assert.ok(await until(() => svc.status().sent.live === 'live'));
+      assert.equal(JSON.parse(await fs.readFile(path.join(dir, '.state', 'live.json'), 'utf8')).sha, head, 'remembered for the next start');
+      assert.equal((await svc.info()).lastPublish.live, 'live');
+      // the next build fails
+      await svc.publishNow();
+      answer({ live: false, failed: true, why: 'the step "Check content and logic" failed', url: 'https://github.com/tester/x/actions/runs/1' });
+      assert.ok(await until(() => svc.status().sent.live === 'failed'));
+      assert.match(svc.status().sent.why, /Check content and logic/);
+      const n = sends.length;
+      for (const id of english.slice(1, 11)) await svc.request(id); // enough new subtitles for an automatic send
+      await sleep(60);
+      assert.equal(sends.length, n, 'more of the same would not help: held until something is deployed');
+      head = 'b'.repeat(40); // npm run deploy made a new commit
+      await svc.request(english[11]);
+      assert.ok(await until(() => sends.length === n + 1), 'and then it sends by itself again');
+      // the Send button always tries
+      answer({ live: false, failed: true, why: 'x', url: '' });
+      assert.ok(await until(() => svc.status().sent.live === 'failed'));
+      await svc.publishNow();
+      assert.equal(sends.length, n + 2);
+    } finally { await svc.stop(); await fs.rm(dir, { recursive: true, force: true }); }
+  });
+});
+
+test('service: "your site did not update" goes once the site has what was deployed since, and stays until then', async () => {
+  const dir = await tmp('recheck');
+  let origin = 'a'.repeat(40); // GitHub's branch, as this PC last saw it
+  let verdict = { live: false, failed: true, why: 'the step "Check content and logic" failed', url: 'u' };
+  const looked = [];
+  let locked = false;
+  const site = {
+    gitInfo: async () => ({ repo: true, remote: 'https://github.com/tester/x.git', branch: 'main', site: 'https://tester.github.io/x/', owner: 'tester', name: 'x' }),
+    git: async () => ({ code: 0, out: `${origin}\n` }),
+    publish: async () => (locked ? { ok: false, kind: 'locked', detail: 'npm run deploy is busy' } : { ok: true, files: 1, sha: origin, what: 'sent 1 subtitle file', detail: 'sent' }),
+    confirmLive: async ({ sha }) => { looked.push(sha); return verdict; },
+  };
+  await withEnv(fakeEnv(), async () => {
+    const svc = await makeService(dir, { site, recheckMs: 20 });
+    try {
+      await svc.publishNow();
+      assert.ok(await until(() => svc.status().sent?.live === 'failed'));
+      await sleep(100);
+      const n = looked.length;
+      await sleep(100);
+      assert.equal(looked.length, n, 'the same commit is only asked about again after some minutes');
+      locked = true; // the Send button while deploy is at work changes nothing that is known
+      assert.equal((await svc.publishNow()).kind, 'locked');
+      assert.equal(svc.status().sent.live, 'failed');
+      // npm run deploy pushed a commit: looked at without being told; not confirmed yet, so the warning stays
+      verdict = { live: false, why: 'not confirmed yet', url: 'u' };
+      origin = 'b'.repeat(40);
+      assert.ok(await until(() => looked.includes(origin)));
+      await sleep(60);
+      assert.equal(svc.status().sent.live, 'failed');
+      verdict = { live: true, secs: 1 };
+      origin = 'c'.repeat(40);
+      assert.ok(await until(() => svc.status().sent.live === 'live'), 'and it clears');
+      assert.equal(JSON.parse(await fs.readFile(path.join(dir, '.state', 'live.json'), 'utf8')).sha, origin);
+    } finally { await svc.stop(); await fs.rm(dir, { recursive: true, force: true }); }
+  });
+});
+
 test('service: the daily budget also covers requests and wishes that are queued', async () => {
   const dir = await tmp('budget');
   await withEnv(fakeEnv({ FAKE_DELAY_MS: '120' }), async () => {
@@ -864,6 +994,14 @@ test('server: records a word that has no recording, serves it, and lists it for 
     assert.equal((await post(s.port, '/api/say', { text: 'hello' })).status, 400, 'only Chinese');
     assert.equal((await post(s.port, '/api/say', { text: '学习', code: 'nope' })).status, 400);
     assert.equal((await call(s.port, '/api/status')).json.say.made, 1);
+    // text of your own: played from this server, never listed, and nothing else of its hiding place can be read
+    const yours = await post(s.port, '/api/say', { text: '小王，我的新地址是和平路十二号', code: 'n' });
+    const heard = await call(s.port, `/audio/${yours.json.f}.mp3`);
+    assert.equal(heard.status, 200, heard.raw);
+    assert.match(heard.raw, /和平路/);
+    assert.deepEqual(Object.keys((await call(s.port, '/data/audio-more.json')).json.items), ['w|学习']);
+    assert.equal((await call(s.port, '/audio/x/index.json')).status, 404);
+    assert.equal((await call(s.port, '/.cache/say/index.json')).status, 403);
   } finally { await s.stop(); }
   // edge-tts can't reach the internet: a quick 503, and the status says so (the app then stops asking for a while)
   const off = await startServer({ FAKE_TTS_FAIL: '1' });

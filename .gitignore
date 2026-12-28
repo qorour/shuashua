@@ -12,3 +12,5 @@ data/subs/*.tmp
 data/cedict.tmp-*/
 audio/x/*.part
 data/*.tmp
+shuashua-progress*
+shuashua-sync*

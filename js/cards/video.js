@@ -4,7 +4,9 @@
 // Every library video in the feed carries ShuaShua's own subtitles (made on your PC: speech
 // recognition + translation): tap-able hanzi + pinyin lines synced to the video. Tap a word for its
 // meaning (the video pauses and carries on when you close the sheet), tap the line around it to
-// hear it again, 🐢 slows the video down. YouTube's own captions are kept off.
+// hear it again, 🐢 slows the video down. YouTube's own captions are kept off. A long line is shown in
+// parts (js/subs.js). The follow-along list of all lines (js/transcript.js) and the word sheet play
+// lines through the card: card.playLine, card.playFrom, card.momentAt and friends at the bottom.
 //
 // Long videos only have subtitles for their "best bit" (a window of about a minute): that is all
 // the card plays, on a loop, like a Short.
@@ -17,7 +19,7 @@ import { shell, standardRail, railButton, afterSheetCloses } from './base.js';
 import { openWordSearch } from '../wordsheet.js';
 import { lineOf } from '../stars.js';
 import { SLOW } from '../tts.js';
-import { loadSubs, subsInfo, hasSubs as hasUsableSubs } from '../subs.js';
+import { loadSubs, splitCues, subsInfo, hasSubs as hasUsableSubs } from '../subs.js';
 
 const ERRORS = {
   2: 'This video link looks broken.', 5: 'This video can\'t play in this browser.', 100: 'This video was removed or made private.',
@@ -38,10 +40,16 @@ export function slowRate(available) {
 const fmtRate = (r) => `${Math.round(r * 100) / 100}×`;
 const PS = { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 }; // YouTube's player states
 const SUBS_WAIT_MS = 12000; // give up waiting for a subtitle file after this long
+const PIN_MS = 900; // after jumping to a line, show it at once, not the end of the one before it
+const FREEZE_MAX_MS = 4000; // a finger on the subtitles freezes the line, never for longer than this
+/** Start a little before a line. Where a long line was cut in parts the time is an estimate, so allow more there. */
+const leadIn = (c) => (c.part ? 0.4 : 0.15);
+const leadOut = (c) => (c.part < c.parts - 1 ? 0.5 : 0.2);
 let subsSwaps = 0; // cards swapped out because their subtitles would not load (capped, so being offline cannot loop)
 
 export function videoCard(app, spec) {
   const v = spec.video;
+  if (v.custom && v.subs?.length) v.subs = splitCues(v.subs); // subtitles you pasted yourself
   const isIG = v.platform === 'ig';
   const kind = v.channel?.kind;
   const vertical = Boolean(v.short || isIG);
@@ -102,6 +110,8 @@ export function videoCard(app, spec) {
   let failPanel = null;
   let lastCue = -1;
   let cueIdx = -1; // the line on screen
+  let pin = null; // { i, until }: the line just jumped to, shown from the first moment
+  let frozenAt = 0; // a finger is on the subtitles since then: the line stays put
   let duration = v.dur || 0;
   let lastT = 0;
   let loops = 0;
@@ -123,6 +133,14 @@ export function videoCard(app, spec) {
     if (!ready) return;
     player.seekTo(seekWithin(t, curWin()), true);
     lastCue = -2;
+    pin = null;
+  }
+  /** Jump to line i, and show it right away. */
+  function seekLine(i) {
+    const c = v.subs[i];
+    seek(c.start - leadIn(c));
+    pin = { i, until: Date.now() + PIN_MS };
+    tickSubs();
   }
   /** End of the best bit: round again, like a Short. Looping back is a strong "I liked this". */
   function loopWindow(w) {
@@ -141,6 +159,10 @@ export function videoCard(app, spec) {
   let subsLoad = v.subs?.length ? 'ok' : 'idle';
   let subsTries = 0;
   let subsAttempt = 0;
+  let subsArrived = null;
+  /** Resolves with the subtitle lines once they are here (null for a card that never has any). */
+  card.subsReady = new Promise((r) => { subsArrived = r; });
+  if (!hasSubs || v.subs?.length) subsArrived(v.subs || null);
   const onScreen = () => wantPlay || app.feed?.current === card;
   const setBadge = (text) => { if (badge) badge.textContent = text; };
 
@@ -155,7 +177,7 @@ export function videoCard(app, spec) {
     // From the second try on, ask for a fresh copy (a failed answer may have been remembered).
     Promise.resolve(loadSubs(v.vid, subsTries > 1 ? { fresh: true } : undefined)).catch(() => null).then((cues) => {
       clearTimeout(giveUp);
-      if (v.subs) return;
+      if (v.subs) { subsLoad = 'ok'; subsArrived(v.subs); return; } // another card with this video got them first
       if (cues?.length) {
         v.subs = cues;
         v.subInfo = subsInfo(v.vid) || v.subInfo;
@@ -165,6 +187,7 @@ export function videoCard(app, spec) {
         applyWindow();
         lastCue = -2;
         tickSubs();
+        subsArrived(cues);
       } else if (mine === subsAttempt && subsLoad === 'loading') subsFailed();
     });
   }
@@ -179,8 +202,11 @@ export function videoCard(app, spec) {
       // Still ahead of you and the second try failed too: swap it for another video (one blip is not enough).
       if (subsTries >= 2 && subsSwaps < 3 && app.feed && !wantPlay) { subsSwaps++; app.feed.replace(card); }
     }
+    card.onSubsFail?.(); // the list of all lines is waiting too (js/transcript.js)
   }
   const retrySubs = () => { if (subsLoad === 'failed') loadCardSubs(); };
+  card.subsFailed = () => subsLoad === 'failed';
+  card.retrySubs = retrySubs;
   loadCardSubs();
 
   function hideYouTubeCaptions() {
@@ -189,11 +215,13 @@ export function videoCard(app, spec) {
 
   function tickSubs() {
     if (!subsBox || !v.subs?.length) return;
+    if (frozenAt && Date.now() - frozenAt < FREEZE_MAX_MS) return; // you're pressing a word: don't take it away
     if (!player?.getCurrentTime) { if (lastCue === -2) { lastCue = -1; subsBox.replaceChildren(); } return; }
     const t = player.getCurrentTime();
     let i = v.subs.findIndex((c) => t >= c.start && t < c.end);
     // Keep the last line up through short pauses instead of flickering empty.
     if (i < 0) { const j = v.subs.findLastIndex((c) => c.start <= t); if (j >= 0 && t - v.subs[j].end < 1.5) i = j; }
+    if (pin && Date.now() < pin.until) i = pin.i; else pin = null;
     if (i === lastCue) return;
     lastCue = i;
     if (i < 0) { subsBox.replaceChildren(); return; }
@@ -209,14 +237,13 @@ export function videoCard(app, spec) {
       card.seenLines.push(c);
       for (const tok of c.tokens) if (tok.t === 'w' && !tok.name) card.seenWords.add(tok.zh);
     }
+    card.onLine?.(i);
   }
 
   /** Back to the start of the line on screen (or the previous one) and play it again. */
   function replayLine(step = 0) {
     if (!ready || !v.subs?.length) return;
-    const i = Math.max(0, Math.min(v.subs.length - 1, (cueIdx < 0 ? 0 : cueIdx) + step));
-    seek(v.subs[i].start - 0.15);
-    if (!wantPlay) start(); else player.playVideo();
+    card.playFrom(Math.max(0, Math.min(v.subs.length - 1, (cueIdx < 0 ? 0 : cueIdx) + step)));
   }
 
   /** Progress bar, loops of a Short (a strong "I liked this"), completion, subtitles. */
@@ -393,7 +420,7 @@ export function videoCard(app, spec) {
       width: '100%',
       height: '100%',
       playerVars: {
-        autoplay: wantPlay ? 1 : 0, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, iv_load_policy: 3, cc_load_policy: 0, hl: 'zh-CN',
+        autoplay: wantPlay && !held ? 1 : 0, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, iv_load_policy: 3, cc_load_policy: 0, hl: 'zh-CN',
         mute: soundOn() ? 0 : 1, origin: location.origin,
         // The best bit of a long video plays between start and end; a Short loops by itself.
         start: w ? Math.floor(w[0]) : v.start || 0,
@@ -404,7 +431,8 @@ export function videoCard(app, spec) {
           ready = true;
           hideYouTubeCaptions();
           if (slow) player.setPlaybackRate?.(slowRate(player.getAvailablePlaybackRates?.()));
-          if (wantPlay) { syncSound(); player.playVideo(); checkAutoplay(); }
+          if (wantPlay) syncSound();
+          if (wantPlay && !held) { player.playVideo(); checkAutoplay(); }
           drawMute();
           clearInterval(pollTimer);
           pollTimer = setInterval(watchTick, 200);
@@ -497,11 +525,13 @@ export function videoCard(app, spec) {
     poster.hidden = true;
   }
 
-  /** Pause for a word sheet (only a video that is playing); true if it did. */
+  /** Pause for a sheet; true if it did. A video still loading waits too, and starts when the sheet closes. */
   function hold() {
-    if (!wantPlay || !ready || isIG) return false;
+    if (!wantPlay || isIG) return false;
     held = true;
-    try { player.pauseVideo(); } catch { /* not ready */ }
+    hearing = 0;
+    if (!ready) return true;
+    try { player.pauseVideo(); } catch { /* gone */ }
     el.classList.add('v-paused');
     el.classList.remove('v-settled');
     return true;
@@ -544,45 +574,67 @@ export function videoCard(app, spec) {
     lastCue = -2;
     tickSubs();
     drawTranscript();
+    syncEn();
   };
-  /** The word sheet closed: carry on where it paused (unless you have left the card meanwhile). */
-  /**
-   * For the word sheet: a function that plays the line where `zh` is said (the one on screen if it has it), then
-   * pauses again, or null when the video isn't in Mandarin (an English video never says the Chinese word).
-   */
   /** The subtitle line with `zh` in it: the one on screen if it has it, else the first. → index or -1. */
   const cueWith = (zh) => {
     if (!v.subs?.length || !zh) return -1;
     const has = (c) => c.tokens.some((t) => t.t === 'w' && t.zh.includes(zh));
     return cueIdx >= 0 && has(v.subs[cueIdx]) ? cueIdx : v.subs.findIndex(has);
   };
-  /** Where you are with `zh` right now (this video, its line and when it's said) for a ⭐ star to keep (null: no line has it). */
-  card.momentFor = (zh) => {
-    if (isIG) return null;
-    const i = cueWith(zh);
-    if (i < 0) return null;
-    const c = v.subs[i];
-    return { vid: v.vid, start: c.start, end: c.end, line: lineOf(c.tokens), en: c.en || '', title: v.title || '' };
+  /** Line i as a moment: this video, the line and when it's said, for a ⭐ star to keep. null past either end. */
+  card.momentAt = (i) => {
+    const c = isIG ? null : v.subs?.[i];
+    return c ? { vid: v.vid, start: c.start, end: c.end, line: lineOf(c.tokens), en: c.en || '', title: v.title || '' } : null;
   };
+  /** Where you are with `zh` right now (null: no line has it). */
+  card.momentFor = (zh) => card.momentAt(cueWith(zh));
+  /** The line on screen, or one a few before or after it. */
+  card.lineMoment = (offset = 0) => (cueIdx < 0 ? null : card.momentAt(cueIdx + offset));
+  /** Which line a moment of this video is (moments kept before long lines were cut: the part it starts in), or -1. */
+  card.lineIndex = (m) => {
+    if (!m || m.vid !== v.vid || !v.subs?.length) return -1;
+    const same = v.subs.findIndex((c) => Math.abs(c.start - m.start) < 0.05);
+    return same >= 0 ? same : v.subs.findIndex((c) => m.start >= c.start && m.start < c.end);
+  };
+  /** Jump to line i and carry on from there. */
+  card.playFrom = (i) => {
+    if (!ready || !v.subs?.[i]) return;
+    hearing = 0;
+    seekLine(i);
+    if (!wantPlay || held) start(); else player.playVideo();
+  };
+  /** Play line i (up to the end of line `to`), whatever language it's in, then wait again: a sheet is open. */
+  card.playLine = (i, to = i) => {
+    if (!ready || !v.subs?.[i] || !v.subs[to]) return;
+    held = true; // once the line is over it waits for the sheet, like before
+    hearing = v.subs[to].end + leadOut(v.subs[to]);
+    seekLine(i);
+    try { player.playVideo(); } catch { /* not ready */ }
+  };
+  /**
+   * For the word sheet: a function that plays the line where `zh` is said (the one on screen if it has it), then
+   * pauses again, or null when the video isn't in Mandarin (an English video never says the Chinese word).
+   */
   card.hearWord = (zh) => {
-    if (!zhAudio || isIG || !v.subs?.length || !zh) return null;
-    const i = cueWith(zh);
-    if (i < 0) return null;
-    return () => {
-      if (!ready) return;
-      const c = v.subs[i];
-      held = true; // the sheet is open: once the line is over, it waits for the sheet like before
-      hearing = c.end + 0.2;
-      seek(c.start - 0.15);
-      try { player.playVideo(); } catch { /* not ready */ }
-    };
+    const i = zhAudio && !isIG ? cueWith(zh) : -1;
+    return i < 0 ? null : () => card.playLine(i);
   };
+  /** A finger on the subtitles keeps the line where it is; let go, and it moves on once the tap has been handled. */
+  card.holdLine = (on) => {
+    if (on) { frozenAt = Date.now(); return; }
+    const mine = frozenAt;
+    if (mine) setTimeout(() => { if (frozenAt === mine) { frozenAt = 0; tickSubs(); } }, 60);
+  };
+  /** Pause while a sheet is open (used by the list of all lines, for a tap on one of its words). */
+  card.holdForSheet = holdForSheet;
+  /** The sheet closed: carry on where it paused (unless you have left the card meanwhile). */
   card.resumeAfterSheet = () => {
     hearing = 0;
     if (!held) return;
     held = false;
     el.classList.remove('v-paused');
-    if (wantPlay && ready) player.playVideo();
+    if (wantPlay && ready) { player.playVideo(); checkAutoplay(); }
   };
   card.deactivate = () => {
     wantPlay = false;
@@ -633,8 +685,8 @@ export function videoCard(app, spec) {
     const s = app.state.settings;
     s.vidEnglish = (s.vidEnglish || 'show') === 'off' ? 'show' : 'off';
     app.store.saveSoon();
-    syncEn();
     card.refresh();
+    app.bus.dispatchEvent(new Event('look-changed')); // the list of lines, when it's open
     toast(s.vidEnglish === 'off' ? 'English line off. Tap EN to bring it back' : 'English line on', 1600);
   } }, h('span.rail-txt', { 'aria-hidden': 'true' }, 'EN'), h('span.rail-lbl', 'English')) : null;
   const syncEn = () => { const on = (app.state.settings.vidEnglish || 'show') !== 'off'; enBtn?.classList.toggle('on', on); enBtn?.setAttribute('aria-pressed', String(on)); };

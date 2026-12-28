@@ -2,7 +2,7 @@
 // Run: npm test  (or: node --test tools/tests/ui.test.mjs)
 //
 // There is no browser here, so the cards run against a very small fake DOM and a fake YouTube
-// player (below). Time is fake too: nothing waits, and the test moves the clock by hand.
+// player (fake-browser.mjs). Time is fake too: nothing waits, and the test moves the clock by hand.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,198 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const flush = () => new Promise((r) => setImmediate(r));
 
-// ═══ a tiny fake DOM ════════════════════════════════════════════════════════
-class FNode {}
-class FText extends FNode {
-  constructor(text) { super(); this.data = String(text); this.parentNode = null; }
-  get textContent() { return this.data; }
-}
-/** Simple selectors only: tag, .class, [attr], descendants ("a .b"), and comma lists of those. */
-function matchesOne(el, part) {
-  const m = part.match(/^([a-z0-9-]*)((?:\.[\w-]+)*)(?:\[([\w-]+)\])?$/i);
-  if (!m) throw new Error(`fake DOM: unsupported selector ${part}`);
-  const [, tag, cls, attr] = m;
-  if (tag && el.tagName !== tag.toUpperCase()) return false;
-  if (cls && !cls.split('.').filter(Boolean).every((c) => el._classes.has(c))) return false;
-  if (attr && !(attr in el.attrs)) return false;
-  return true;
-}
-function matches(el, sel) {
-  return sel.split(',').some((alt) => {
-    const parts = alt.trim().split(/\s+/);
-    if (!matchesOne(el, parts.pop())) return false;
-    let n = el.parentNode;
-    while (parts.length) {
-      const want = parts.at(-1);
-      while (n && !(n instanceof FEl && matchesOne(n, want))) n = n.parentNode;
-      if (!n) return false;
-      parts.pop();
-      n = n.parentNode;
-    }
-    return true;
-  });
-}
-class FEl extends FNode {
-  constructor(tag) {
-    super();
-    this.tagName = tag.toUpperCase();
-    this.children = [];
-    this.attrs = {};
-    this.listeners = {};
-    this.parentNode = null;
-    this.style = {};
-    this.dataset = {};
-    this._classes = new Set();
-    this.classList = {
-      add: (...c) => c.forEach((x) => this._classes.add(x)),
-      remove: (...c) => c.forEach((x) => this._classes.delete(x)),
-      toggle: (c, on) => { if (on ?? !this._classes.has(c)) this._classes.add(c); else this._classes.delete(c); },
-      contains: (c) => this._classes.has(c),
-    };
-  }
-  get hidden() { return 'hidden' in this.attrs; }
-  set hidden(v) { if (v) this.attrs.hidden = ''; else delete this.attrs.hidden; }
-  set className(v) { this._classes = new Set(String(v).split(/\s+/).filter(Boolean)); }
-  set innerHTML(v) { this._html = v; }
-  get firstChild() { return this.children[0] || null; }
-  get textContent() { return this.children.map((c) => c.textContent).join(''); }
-  set textContent(v) { this.replaceChildren(String(v)); }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
-  removeAttribute(k) { delete this.attrs[k]; }
-  _adopt(kid) {
-    const node = typeof kid === 'string' ? new FText(kid) : kid;
-    node.parentNode?._drop(node);
-    node.parentNode = this;
-    return node;
-  }
-  _drop(node) { this.children = this.children.filter((c) => c !== node); node.parentNode = null; poke(this); }
-  append(...kids) { for (const k of kids) this.children.push(this._adopt(k)); poke(this); }
-  replaceChildren(...kids) {
-    for (const c of this.children) c.parentNode = null;
-    this.children = [];
-    this.append(...kids);
-    poke(this);
-  }
-  remove() { this.parentNode?._drop(this); }
-  replaceWith(n) { const p = this.parentNode; const i = p.children.indexOf(this); p.children[i] = p._adopt(n); this.parentNode = null; }
-  after(n) { const p = this.parentNode; p.children.splice(p.children.indexOf(this) + 1, 0, p._adopt(n)); }
-  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
-  removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter((f) => f !== fn); }
-  matches(sel) { return matches(this, sel); }
-  closest(sel) { for (let n = this; n; n = n.parentNode) if (n instanceof FEl && matches(n, sel)) return n; return null; }
-  querySelectorAll(sel) {
-    const out = [];
-    const walk = (n) => { for (const c of n.children) if (c instanceof FEl) { if (matches(c, sel)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
-  }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-  getBoundingClientRect() { return { left: 0, top: 0, width: 200, height: 4 }; }
-  focus() {}
-}
-// "A child of <body> was added or removed" is all the sheet watcher (afterSheetCloses) needs.
-const observers = new Set();
-function poke(el) { if (el === document.body) for (const o of observers) queueMicrotask(() => o.cb([])); }
-class FakeMutationObserver {
-  constructor(cb) { this.cb = cb; }
-  observe() { observers.add(this); }
-  disconnect() { observers.delete(this); }
-}
-/** A click that bubbles from `el` up through its parents, like the browser's. */
-function click(el, extra = {}) {
-  const e = { type: 'click', target: el, stopped: false, stopPropagation() { this.stopped = true; }, preventDefault() {}, clientX: 0, clientY: 0, ...extra };
-  for (let n = el; n && !e.stopped; n = n.parentNode) { e.currentTarget = n; for (const fn of n.listeners?.click || []) fn(e); }
-  return e;
-}
-
-const winEvents = new EventTarget();
-const fakeDocument = {
-  body: new FEl('body'),
-  head: new FEl('head'),
-  createElement: (tag) => new FEl(tag),
-  createTextNode: (t) => new FText(t),
-  querySelector: (sel) => fakeDocument.body.querySelector(sel),
-  querySelectorAll: (sel) => fakeDocument.body.querySelectorAll(sel),
-};
-globalThis.document = fakeDocument;
-globalThis.Node = FNode;
-globalThis.MutationObserver = FakeMutationObserver;
-globalThis.location = { origin: 'http://localhost:8080' };
-globalThis.CustomEvent ??= class CustomEvent extends Event {};
-globalThis.window = {
-  YT: null,
-  addEventListener: (t, fn) => winEvents.addEventListener(t, fn),
-  removeEventListener: (t, fn) => winEvents.removeEventListener(t, fn),
-  fire: (t) => winEvents.dispatchEvent(new Event(t)),
-};
-
-// ═══ a fake YouTube player ══════════════════════════════════════════════════
-class FakePlayer {
-  static all = [];
-  static get last() { return FakePlayer.all.at(-1); }
-  constructor(mount, opts) {
-    this.opts = opts;
-    this.events = opts.events;
-    this.vars = opts.playerVars;
-    this.state = -1; // unstarted
-    this.t = this.vars.start || 0;
-    this.muted = Boolean(this.vars.mute);
-    this.duration = 40;
-    this.soundAllowed = true; // false = the browser refuses to start with sound (iPhone)
-    this.destroyed = false;
-    this.calls = [];
-    FakePlayer.all.push(this);
-  }
-  setState(s) { this.state = s; this.events.onStateChange?.({ data: s }); }
-  ready() { this.events.onReady?.({}); }
-  playVideo() { this.calls.push('play'); if (this.muted || this.soundAllowed) this.setState(1); else this.state = 5; }
-  pauseVideo() { this.calls.push('pause'); this.setState(2); }
-  seekTo(t) { this.calls.push(`seek:${t}`); this.t = t; }
-  mute() { this.muted = true; }
-  unMute() { this.muted = false; }
-  isMuted() { return this.muted; }
-  setVolume() {}
-  setPlaybackRate() {}
-  unloadModule() {}
-  getOptions() { return []; }
-  getPlayerState() { return this.state; }
-  getCurrentTime() { return this.t; }
-  getDuration() { return this.duration; }
-  loadVideoById(o) { this.calls.push(`load:${o.startSeconds}-${o.endSeconds}`); this.t = o.startSeconds; this.setState(1); }
-  destroy() { this.destroyed = true; }
-}
-const FAKE_YT = { Player: FakePlayer, PlayerState: { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 } };
-
-// ═══ fake time ══════════════════════════════════════════════════════════════
-function installClock() {
-  const real = { setTimeout, clearTimeout, setInterval, clearInterval, now: Date.now };
-  let now = 1_800_000_000_000;
-  let nextId = 0;
-  const timers = new Map();
-  globalThis.setTimeout = (fn, ms = 0) => { timers.set(++nextId, { fn, at: now + ms, every: 0 }); return nextId; };
-  globalThis.setInterval = (fn, ms = 0) => { timers.set(++nextId, { fn, at: now + ms, every: Math.max(1, ms) }); return nextId; };
-  globalThis.clearTimeout = (id) => { timers.delete(id); };
-  globalThis.clearInterval = globalThis.clearTimeout;
-  Date.now = () => now;
-  return {
-    get now() { return now; },
-    tick(ms) {
-      const end = now + ms;
-      for (;;) {
-        let pick = null;
-        for (const [id, t] of timers) if (t.at <= end && (!pick || t.at < pick[1].at)) pick = [id, t];
-        if (!pick) break;
-        const [id, t] = pick;
-        now = t.at;
-        if (t.every) t.at += t.every; else timers.delete(id);
-        t.fn();
-      }
-      now = end;
-    },
-    restore() { Object.assign(globalThis, { setTimeout: real.setTimeout, clearTimeout: real.clearTimeout, setInterval: real.setInterval, clearInterval: real.clearInterval }); Date.now = real.now; },
-  };
-}
+import { FEl, FakePlayer, FAKE_YT, fakeDocument, fakeHistory, installClock, click, fire } from './fake-browser.mjs';
 
 const { defaultState } = await import('../../js/store.js');
 const { parseLine } = await import('../../js/text.js');
@@ -215,6 +24,14 @@ const { videoCard, slowRate } = await import('../../js/cards/video.js');
 const { quizCard, reviewCard } = await import('../../js/cards/interactive.js');
 const { starredCard } = await import('../../js/cards/starred.js');
 const Stars = await import('../../js/stars.js');
+const Subs = await import('../../js/subs.js');
+const Sheet = await import('../../js/wordsheet.js');
+const Lines = await import('../../js/transcript.js');
+const { sheet, closeSheets, keepSheetOf, watchBack, h } = await import('../../js/ui.js');
+const { renderLine } = await import('../../js/render.js');
+const { LinePlayer } = await import('../../js/cards/player.js');
+const { renderOnboarding } = await import('../../js/views/onboarding.js');
+const { plainText } = await import('../../js/text.js');
 const Know = await import('../../js/knowledge.js');
 
 // ═══ helpers for the card tests ═════════════════════════════════════════════
@@ -222,7 +39,8 @@ function makeApp() {
   const state = defaultState();
   state.onboarded = true;
   const feed = { current: null, replaced: [], nexted: 0, next() { this.nexted++; }, replace(c) { this.replaced.push(c); } };
-  return { state, store: { saveSoon() {} }, bus: new EventTarget(), tts: { speak() {}, cancel() {}, prefetch() {} }, feed };
+  const tts = { said: [], speak(text) { this.said.push(text); return { promise: Promise.resolve('done'), cancel() {} }; }, cancel() {}, prefetch() {}, unlock() {} };
+  return { state, store: { saveSoon() {}, save() {} }, bus: new EventTarget(), tts, feed };
 }
 const cue = (start, end, line = '我[wǒ] 想[xiǎng] 吃[chī]', en = 'I want to eat') => ({ start, end, tokens: parseLine(line), en });
 const libVideo = (extra = {}) => ({
@@ -235,8 +53,10 @@ async function withCards(fn) {
   FakePlayer.all.length = 0;
   globalThis.window.YT = FAKE_YT;
   const app = makeApp();
+  closeSheets();
   fakeDocument.body.replaceChildren();
-  try { await fn({ app, clock }); } finally { clock.restore(); globalThis.window.YT = null; }
+  fakeHistory.reset();
+  try { await fn({ app, clock }); } finally { closeSheets(); clock.restore(); globalThis.window.YT = null; }
 }
 const q = (card, sel) => card.el.querySelector(sel);
 /** Make a card the one on screen: the feed would have called activate(). */
@@ -824,6 +644,7 @@ test('starred card: the word is blanked in its line; an answer fills it back in,
   await withCards(async ({ app }) => {
     const line = '我[wǒ] 最[zuì] 喜欢[xǐ huan] 火锅[huǒ guō]！';
     Stars.star(app.state, '火锅', { moment: { vid: 'aaaaaaaaaaa', start: 10, end: 12, line, en: 'I love hotpot', title: 'Hotpot night' } });
+    // (checked below: a word tapped on this card opens with the video moment, not as a lesson line)
     Know.setStatus(app.state, '火锅', Know.LEARNING);
     const spec = { key: 'starred:火锅', type: 'starred', word: '火锅', moment: app.state.starred['火锅'].m[0], options: ['饺子', '火锅', '米饭', '好看'] };
     const card = starredCard(app, spec);
@@ -844,6 +665,8 @@ test('starred card: the word is blanked in its line; an answer fills it back in,
     assert.equal(app.state.starred['火锅'].miss, 1);
     assert.ok(app.state.starred['火锅'].seen);
     assert.ok(q(card, '.moment-btn'), 'now: watch where you starred it');
+    const tapped = card.el.querySelectorAll('.q-line .w').find((w) => w._tok.zh === '喜欢');
+    assert.equal(Sheet.momentOfLine(tapped)?.vid, 'aaaaaaaaaaa');
     assert.ok(!q(card, '.feedback').textContent.includes('undefined'));
     click(opts[1]);
     assert.equal(app.state.starred['火锅'].ok, undefined, 'one answer per card');
@@ -1091,4 +914,838 @@ test('video card: "Watch there" starts at the best bit, like the More menu', asy
     FakePlayer.last.events.onError({ data: 5 });
     assert.equal(q(short, '.vfail a').attrs.href, 'https://www.youtube.com/shorts/bbbbbbbbbbb', 'no window: from the start');
   });
+});
+
+// ═══ long subtitle lines, cut to size ═══════════════════════════════════════
+/** How long a line is on screen, counted in hanzi (the same way for every line, however it was cut). */
+const width = (tokens) => tokens.reduce((n, t) => n + (t.t === 'w' ? [...t.zh].length : [...t.text].reduce((a, c) => a + (/[\u3000-\u303f\uff00-\uffef]/.test(c) ? 1 : 0.5), 0)), 0);
+const LONG = '每次[měi cì] 看到[kàn dào] 关于[guān yú] 家人[jiā rén] 的[de] 采访[cǎi fǎng]，我[wǒ] 就[jiù] 控制[kòng zhì] 不住[bú zhù] 地[de] 哭[kū]，真的[zhēn de] 很[hěn] 难过[nán guò]。';
+
+test('subtitles: a long line is shown in parts, cut after a comma, each with its share of the time', () => {
+  const line = cue(10, 16, LONG, 'I cry every time');
+  const parts = Subs.splitCue(line, 18);
+  assert.equal(parts.length, 2);
+  assert.deepEqual(parts.map((p) => plainText(p.tokens)), ['每次看到关于家人的采访，', '我就控制不住地哭，真的很难过。'], 'at the comma, not in the middle by count');
+  assert.deepEqual([parts[0].start, parts[1].end, parts[0].end === parts[1].start], [10, 16, true]);
+  assert.ok(parts[0].end > 12 && parts[0].end < 13.2, `by length: ${parts[0].end}`);
+  assert.ok(parts.every((p) => p.en === 'I cry every time'), 'the whole English line under each part');
+  assert.deepEqual(parts.map((p) => [p.part, p.parts]), [[0, 2], [1, 2]]);
+  const short = cue(0, 3);
+  assert.equal(Subs.splitCue(short, 18)[0], short, 'a line that fits is left alone');
+  assert.equal(Subs.splitCue(cue(0, 1.5, LONG), 18).length, 1, 'never so fast that it flashes by');
+  assert.equal(Subs.splitCue(parts[1], 8)[0], parts[1], 'a part is not cut again');
+});
+
+test('subtitles: every line there is, cut for a phone: nothing lost, nothing too long, no part starts with a comma', () => {
+  let parts = 0, long = 0, before = 0;
+  for (const f of fs.readdirSync(path.join(ROOT, 'data/subs'))) {
+    if (f === 'index.json') continue;
+    for (const [start, end, line, en] of JSON.parse(read(`data/subs/${f}`)).cues || []) {
+      const tokens = parseLine(line);
+      const out = Subs.splitCue({ start, end, tokens, en }, 18);
+      assert.deepEqual(out.flatMap((p) => p.tokens), tokens, `${f} ${start}`);
+      assert.deepEqual([out[0].start, out.at(-1).end], [start, end]);
+      out.forEach((p, i) => {
+        if (!i) return;
+        assert.equal(p.start, out[i - 1].end);
+        assert.ok(p.tokens[0].t === 'w' || !/^[，。！？；：、,.!?;:]/.test(p.tokens[0].text), `${f} ${start}: a part starts with ${p.tokens[0].text}`);
+      });
+      parts += out.length;
+      if (width(tokens) > 22) before++;
+      long += out.filter((p) => width(p.tokens) > 22).length;
+    }
+  }
+  assert.ok(parts > 1000);
+  // (Not every one: some lines have far more words than time. New subtitles come in all the time, so no exact number here.)
+  assert.ok(long < before / 4, `${long} of ${parts} are still too long for two rows; before cutting ${before} were`);
+});
+
+test('subtitles: they arrive cut, a long video keeps its window, and subtitles you pasted are cut too', async () => {
+  await withCards(async ({ app }) => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => ({ ok: true, json: async () => (url === 'data/subs/index.json' ? { videos: { lllllllllll: { l: 'zh', n: 40 } } } : { win: [10, 70], cues: [[10, 16, LONG, 'x']] }) });
+    try {
+      await Subs.refreshSubsIndex();
+      const cues = await Subs.loadSubs('lllllllllll');
+      assert.equal(cues.length, 2);
+      assert.deepEqual(cues.win, [10, 70]);
+    } finally { globalThis.fetch = realFetch; }
+    const own = [cue(10, 16, LONG, 'x')];
+    const card = videoCard(app, { type: 'video', video: libVideo({ custom: true, subs: own }) });
+    assert.equal(card.spec.video.subs.length, 2);
+    assert.equal(own.length, 1, 'what you saved stays as it was');
+  });
+});
+
+test('video card: a word in a cut line keeps the time of its own part, and playing it leaves a little room', async () => {
+  await withCards(async ({ app, clock }) => {
+    const card = videoCard(app, { type: 'video', video: libVideo({ subs: [cue(5, 9), ...Subs.splitCue(cue(10, 16, LONG, 'I cry'), 18)] }) });
+    await show(card, app);
+    const p = FakePlayer.last;
+    p.ready();
+    const cut = card.spec.video.subs[2].start;
+    p.t = cut + 1;
+    clock.tick(200);
+    const m = card.momentFor('控制');
+    assert.deepEqual([m.start, m.end], [cut, 16], 'the part it is in, not the whole line');
+    assert.ok(Stars.sameMoment(m, card.momentAt(2)));
+    assert.deepEqual(card.lineMoment(-1), card.momentAt(1));
+    assert.equal(card.momentAt(3), null, 'past the end');
+    assert.equal(card.lineIndex(m), 2);
+    assert.equal(card.lineIndex({ vid: 'abcdefghijk', start: 10, end: 16 }), 1, 'starred before lines were cut: where it starts');
+    assert.equal(card.lineIndex({ vid: 'otherotherr', start: 10, end: 16 }), -1);
+    p.calls.length = 0;
+    card.playLine(2);
+    assert.deepEqual(p.calls, [`seek:${cut - 0.4}`, 'play'], 'inside a line the times are an estimate: start a bit earlier');
+    p.t = cut - 0.3;
+    clock.tick(200);
+    assert.match(q(card, '.vsubs').textContent, /控/, 'the line you asked for shows at once, not the one before it');
+  });
+});
+
+test('video card: a finger on the subtitles keeps the line; let go and it moves on; it can\'t get stuck', async () => {
+  await withCards(async ({ app, clock }) => {
+    const card = videoCard(app, { type: 'video', video: libVideo({ subs: [cue(0, 5), cue(5, 9, '你[nǐ] 好[hǎo]', 'Hi')] }) });
+    await show(card, app);
+    const p = FakePlayer.last;
+    p.ready();
+    p.t = 4.9;
+    clock.tick(200);
+    card.holdLine(true);
+    p.t = 6;
+    clock.tick(1000);
+    assert.ok(q(card, '.vsubs .w')._tok.zh === '我', 'still there under the finger');
+    assert.equal(card.momentFor('想').start, 0);
+    card.holdLine(false);
+    assert.equal(q(card, '.vsubs .w')._tok.zh, '我', 'the click comes just after letting go');
+    clock.tick(100);
+    assert.equal(q(card, '.vsubs .w')._tok.zh, '你');
+    card.holdLine(true); // and a "let go" that never comes
+    p.t = 1;
+    clock.tick(5000);
+    assert.equal(q(card, '.vsubs .w')._tok.zh, '我');
+  });
+});
+
+// ═══ the word sheet ═════════════════════════════════════════════════════════
+const openSheet = () => fakeDocument.body.querySelectorAll('.sheet-back').filter((b) => !b.classList.contains('under')).at(-1);
+const inSheet = (sel) => openSheet()?.querySelector(sel);
+const button = (text) => openSheet().querySelectorAll('button').find((b) => b.textContent.includes(text));
+/** The full dictionary, with just these words: { 预测: ['yù cè', 'to forecast'] }. words = null: it isn't on this device. */
+async function withDictionary(words, fn) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (!words) return { ok: false };
+    if (!String(url).startsWith('data/cedict/')) return { ok: false };
+    return { ok: true, json: async () => Object.fromEntries(Object.entries(words).map(([zh, e]) => [zh, [e]])) };
+  };
+  try { await fn(); } finally { globalThis.fetch = realFetch; }
+}
+const settle = async () => { for (let i = 0; i < 12; i++) await flush(); };
+
+test('word sheet: the line you tapped is there, every word in it opens, and the video carries on once', async () => {
+  await withCards(async ({ app, clock }) => {
+    const video = libVideo({ subInfo: { l: 'en', n: 30 }, subs: [cue(0, 4, '你[nǐ] 好[hǎo]', 'Hi'), cue(5, 9, '我[wǒ] 想[xiǎng] 吃[chī]', 'I want to eat')] });
+    const card = videoCard(app, { type: 'video', video });
+    await show(card, app);
+    const p = FakePlayer.last;
+    p.ready();
+    p.t = 6;
+    clock.tick(200);
+    const looked = [];
+    click(q(card, '.vsubs .w')); // pauses (the feed then opens the sheet)
+    Sheet.openWord(app, card.spec.video.subs[1].tokens[1], { onLookup: (zh) => looked.push(zh), moment: card.momentFor('想') });
+    assert.equal(inSheet('.ws-line .zh-line').textContent, '我wǒ想xiǎng吃chī');
+    await flush();
+    assert.deepEqual(openSheet().querySelectorAll('.ws-line .focus').map((w) => w._tok.zh), ['想']);
+    assert.equal(inSheet('.ws-line .en-line').textContent, 'I want to eat');
+    click(openSheet().querySelectorAll('.ws-line .w')[2]); // 吃
+    assert.match(openSheet().querySelector('.sheet-panel').attrs['aria-label'], /吃/);
+    assert.equal(inSheet('.ws-line .en-line').textContent, 'I want to eat', 'the same line');
+    assert.deepEqual(looked, ['想', '吃'], 'it counts as a look-up, like in the video');
+    // the line before, played, on an English video too
+    click(button('Before'));
+    assert.equal(inSheet('.ws-line .en-line').textContent, 'Hi');
+    assert.equal(button('Before').attrs.disabled, '', 'nothing before the first line');
+    p.calls.length = 0;
+    click(button('Play this line'));
+    assert.deepEqual(p.calls, ['seek:0', 'play']);
+    p.t = 4.3;
+    clock.tick(200);
+    assert.equal(p.calls.at(-1), 'pause', 'one line, then it waits again');
+    p.calls.length = 0;
+    click(openSheet().querySelectorAll('.ws-line .w')[0]); // 你, from the line before
+    clock.tick(300);
+    assert.equal(fakeDocument.body.querySelectorAll('.sheet-back').length, 1, 'only one sheet at a time');
+    assert.deepEqual(p.calls, []);
+    closeSheets();
+    clock.tick(300);
+    await flush();
+    assert.deepEqual(p.calls, ['play'], 'carries on, once');
+    // opened from a list, without a line: no empty panel
+    Sheet.openWord(app, '想', { noLookup: true });
+    assert.equal(inSheet('.ws-line'), null);
+    assert.ok(inSheet('.ws-example'), 'then an example shows right away');
+  });
+});
+
+test('word sheet: a lesson line can be played and stepped through too', async () => {
+  await withCards(async ({ app }) => {
+    const { items } = await import('../../js/content.js');
+    const item = items.find((i) => i.lines?.length > 2);
+    const w = item.lines[1].tokens.find((t) => t.t === 'w' && !t.name);
+    Sheet.openWord(app, w, { itemId: item.id, moment: { item: item.id, line: Stars.lineOf(item.lines[1].tokens), en: item.lines[1].en, title: item.en } });
+    app.tts.said.length = 0;
+    click(button('Play this line'));
+    assert.deepEqual(app.tts.said, [item.lines[1].zh]);
+    click(button('After'));
+    click(button('Play this line'));
+    assert.equal(app.tts.said[1], item.lines[2].zh);
+  });
+});
+
+test('word sheet: a tapped word is noted with its line at once, and with its meaning when that arrives', async () => {
+  await withCards(async ({ app }) => {
+    const moment = { vid: 'abcdefghijk', start: 5, end: 9, line: '预测[yù cè] 天气[tiān qì]', en: 'to forecast the weather', title: 'T' };
+    await withDictionary({ 预测: ['yù cè', 'to forecast; to predict'], 某: ['mǒu', 'some; a certain'], 些人: ['xiē rén', 'some people'] }, async () => {
+      Sheet.openWord(app, parseLine(moment.line)[0], { moment });
+      assert.equal(app.state.lex['预测'].m.line, moment.line);
+      assert.equal(app.state.lex['预测'].g, '');
+      await settle();
+      assert.equal(app.state.lex['预测'].g, 'to forecast; to predict');
+      assert.equal(app.state.lex['预测'].py, 'yù cè');
+      assert.ok(app.state.lex['预测'].m, 'the line is still there');
+      // a word the subtitles joined up: the meanings of its pieces
+      Sheet.openWord(app, parseLine('某些人[mǒu xiē rén]')[0]);
+      await settle();
+      assert.ok(inSheet('.ws-parts'));
+      assert.equal(app.state.lex['某些人'].g, 'some + some people');
+    });
+  });
+});
+
+test('word sheet: a word in no dictionary never comes up for review, unless you want it to', async () => {
+  await withCards(async ({ app }) => {
+    const st = app.state;
+    await withDictionary({}, async () => {
+      Sheet.openWord(app, parseLine('嗡嘛呢[wēng má ní]')[0]);
+      assert.equal(Know.status(st, '嗡嘛呢'), Know.LEARNING);
+      await settle();
+      assert.equal(Know.status(st, '嗡嘛呢'), Know.IGNORED);
+      assert.match(inSheet('.ws-gloss').textContent, /won't come up in your reviews/);
+      // you said you want it before the answer came
+      Sheet.openWord(app, parseLine('嗡嘛嘛[wēng má má]')[0]);
+      click(button('Learning'));
+      await settle();
+      assert.equal(Know.status(st, '嗡嘛嘛'), Know.LEARNING);
+      // starred
+      Sheet.openWord(app, parseLine('嗡嗡嘛[wēng wēng má]')[0]);
+      click(inSheet('.ws-star'));
+      await settle();
+      assert.equal(Know.status(st, '嗡嗡嘛'), Know.LEARNING);
+      // one you were learning already
+      Know.setStatus(st, '嘛嘛嗡', Know.LEARNING);
+      Sheet.openWord(app, parseLine('嘛嘛嗡[má má wēng]')[0]);
+      await settle();
+      assert.equal(Know.status(st, '嘛嘛嗡'), Know.LEARNING);
+    });
+  });
+});
+
+test('starring with a long press looks the meaning up too, so the word can be asked later', async () => {
+  await withCards(async ({ app }) => {
+    await withDictionary({ 惊讶: ['jīng yà', 'amazed; astonished'] }, async () => {
+      Sheet.starWord(app, '惊讶', { py: 'jīng yà', moment: { vid: 'abcdefghijk', start: 1, end: 3, line: '惊讶[jīng yà]', en: 'Amazed' } });
+      await settle();
+      assert.equal(app.state.lex['惊讶'].g, 'amazed; astonished');
+      assert.equal(app.state.starred['惊讶'].g, 'amazed; astonished');
+      assert.equal(app.state.starred['惊讶'].m.length, 1);
+    });
+  });
+});
+
+test('word sheet: "where you starred it" leaves out the line already shown, and plays the others where they are', async () => {
+  await withCards(async ({ app, clock }) => {
+    const card = videoCard(app, { type: 'video', video: libVideo({ subs: [cue(0, 4), cue(5, 9, '想[xiǎng] 家[jiā]', 'homesick')] }) });
+    await show(card, app);
+    FakePlayer.last.ready();
+    FakePlayer.last.t = 1;
+    clock.tick(200);
+    Stars.star(app.state, '想', { moment: { vid: 'zzzzzzzzzzz', start: 1, end: 3, line: '想[xiǎng]', en: 'Think', title: 'Other' } });
+    Stars.star(app.state, '想', { moment: card.momentAt(1) });
+    Stars.star(app.state, '想', { moment: card.momentAt(0) });
+    Sheet.openWord(app, card.spec.video.subs[0].tokens[1], { moment: card.momentAt(0) });
+    const rows = openSheet().querySelectorAll('.ws-moment');
+    assert.deepEqual(rows.map((r) => r.querySelector('.ws-moment-en').textContent), ['homesick', 'Think']);
+    FakePlayer.last.calls.length = 0;
+    click(rows[0].querySelectorAll('button').find((b) => /Hear it here/.test(b.textContent)));
+    assert.deepEqual(FakePlayer.last.calls, ['seek:4.85', 'play'], 'that line, not the first one with the word');
+    assert.ok(rows[1].querySelector('.moment-btn'), 'another video gets its own small player');
+  });
+});
+
+test('momentOfLine: the line, its English and its lesson, wherever the line is drawn', async () => {
+  await withCards(async ({ app }) => {
+    const draw = () => renderLine(parseLine('我[wǒ] 想[xiǎng]'), app).el;
+    const en = (t) => h('span.en-line', t);
+    const word = (box) => box.querySelectorAll('.w')[1];
+    assert.deepEqual(Sheet.momentOfLine(word(h('div', draw(), en('I want'))), { id: 'clip-1', en: 'Dinner' }), { item: 'clip-1', line: '我[wǒ] 想[xiǎng]', en: 'I want', title: 'Dinner' });
+    assert.equal(Sheet.momentOfLine(word(h('div', h('div', draw()), h('div', 'py'), en('One up')))).en, 'One up', 'a transcript: the line has a box of its own');
+    assert.equal(Sheet.momentOfLine(word(h('div', h('div', draw()), h('div', draw(), en('Not mine'))))).en, '', 'never another line\'s English');
+    const known = draw();
+    known._moment = { vid: 'abcdefghijk', start: 1, end: 2, line: 'x' };
+    assert.equal(Sheet.momentOfLine(word(h('div', known))).vid, 'abcdefghijk');
+    assert.equal(Sheet.momentOfLine(h('span.w', '想')), null);
+  });
+});
+
+// ═══ all lines of a video ═══════════════════════════════════════════════════
+const threeLines = () => [cue(0, 4, '你[nǐ] 好[hǎo]', 'Hi'), ...Subs.splitCue(cue(10, 16, LONG, 'I cry'), 18), cue(20, 23)];
+
+test('all lines: follows the video, a cut line is one row, and a tap goes there', async () => {
+  await withCards(async ({ app, clock }) => {
+    const card = videoCard(app, { type: 'video', video: libVideo({ subs: threeLines() }) });
+    await show(card, app);
+    const p = FakePlayer.last;
+    p.ready();
+    const list = Lines.videoTranscript(app, card);
+    assert.equal(card.seenWords.size, 0, 'words that are only in the list were not on screen');
+    const rows = list.el.querySelectorAll('.vtr-row');
+    assert.equal(rows.length, 3);
+    assert.equal(rows[1].querySelectorAll('.zh-line').length, 2, 'both parts');
+    assert.equal(rows[1].querySelectorAll('.en-line').length, 1);
+    const at = (t) => { p.t = t; clock.tick(200); return rows.findIndex((r) => r.classList.contains('current')); };
+    assert.equal(at(1), 0);
+    assert.equal(at(11), 1);
+    assert.equal(at(15), 1, 'the second part is the same row');
+    assert.equal(at(21), 2);
+    assert.deepEqual(list.el.scrolls.map((x) => x.behavior), ['auto', 'smooth', 'smooth'], 'each new row is brought into view, the first one at once');
+    fire(rows[0], 'click', {});
+    assert.equal(p.calls.at(-2), 'seek:0');
+    // you scroll the list yourself: it stays where you put it
+    for (const fn of list.el.listeners.wheel) fn({});
+    const n = list.el.scrolls.length;
+    clock.tick(1000);
+    at(21);
+    assert.equal(list.el.scrolls.length, n);
+    // a word: pause, and the sheet with that line
+    click(rows[1].querySelectorAll('.w').find((w) => w._tok.zh === '控制'));
+    assert.equal(p.state, 2);
+    assert.match(inSheet('.ws-line').textContent, /控/);
+    assert.equal(card.signals.lookups, 1);
+    assert.ok(card.looked.has('控制'));
+    // switching pinyin off redraws it
+    app.state.settings.vidPinyin = 'off';
+    app.bus.dispatchEvent(new Event('look-changed'));
+    assert.ok(list.el.querySelector('.zh-line')._classes.has('py-off'));
+    list.destroy();
+    assert.equal(card.onLine, undefined);
+  });
+});
+
+test('all lines on the phone: in a sheet, the video waits, a tap plays only that line, a word opens on top', async () => {
+  await withCards(async ({ app, clock }) => {
+    const card = videoCard(app, { type: 'video', video: libVideo({ subs: threeLines() }) });
+    await show(card, app);
+    const p = FakePlayer.last;
+    p.ready();
+    p.t = 1;
+    clock.tick(200);
+    Lines.openTranscript(app, card);
+    await flush();
+    assert.equal(p.state, 2, 'the video waits');
+    const rows = openSheet().querySelectorAll('.vtr-row');
+    assert.ok(rows[0].classList.contains('current'), 'opens where the video is');
+    click(rows[1]);
+    assert.equal(p.state, 1);
+    p.t = 15.9;
+    clock.tick(200);
+    assert.equal(p.state, 1, 'both parts of the line');
+    p.t = 16.3;
+    clock.tick(200);
+    assert.equal(p.state, 2);
+    click(rows[0].querySelector('.w'));
+    assert.match(openSheet().querySelector('.sheet-panel').attrs['aria-label'], /Word: 你/);
+    click(inSheet('.sheet-x'));
+    clock.tick(300);
+    await flush();
+    assert.ok(inSheet('.vtr'), 'the list is still there');
+    assert.equal(p.state, 2);
+    click(inSheet('.sheet-x'));
+    clock.tick(300);
+    await flush();
+    assert.equal(p.state, 1, 'now the video carries on');
+    assert.equal(card.onLine, undefined);
+  });
+});
+
+test('side panel: filled once you stay on the card, also when the subtitles come late, with the words that are new to you', async () => {
+  await withCards(async ({ app, clock }) => {
+    const realFetch = globalThis.fetch;
+    let answer = null;
+    globalThis.fetch = (url) => (url === 'data/subs/index.json' ? Promise.resolve({ ok: true, json: async () => ({ videos: { sssssssssss: { l: 'zh', n: 40 } } }) })
+      : url === 'data/subs/sssssssssss.json' ? new Promise((r) => { answer = r; }) : Promise.resolve({ ok: false }));
+    try {
+      await Subs.refreshSubsIndex();
+      const card = videoCard(app, { type: 'video', video: libVideo({ vid: 'sssssssssss', id: 'yt:sssssssssss', subs: null, subInfo: Subs.subsInfo('sssssssssss') }) });
+      await show(card, app);
+      const side = Lines.sideTranscript(app, card);
+      clock.tick(400);
+      await flush();
+      assert.equal(side.el.querySelector('.vtr'), null, 'nothing to show yet');
+      answer({ ok: true, json: async () => ({ cues: [[0, 4, '你[nǐ] 好[hǎo]', 'Hi'], [4, 8, '努力[nǔ lì] 练习[liàn xí]', 'Practise hard']] }) });
+      await settle();
+      assert.equal(side.el.querySelectorAll('.vtr-row').length, 2);
+      assert.ok(card.onLine);
+      const gone = Lines.sideTranscript(app, card);
+      gone.destroy(); // swiped on before it settled
+      clock.tick(400);
+      await flush();
+      assert.equal(gone.el.querySelector('.vtr'), null);
+      side.destroy();
+      assert.equal(card.onLine, undefined);
+    } finally { globalThis.fetch = realFetch; }
+    // which words: unknown ones, HSK words first when there are too many, in the order they come
+    const st = app.state;
+    st.profile.level = 2;
+    Know.setStatus(st, '练习', Know.LEARNING);
+    const cues = [cue(0, 2, '你[nǐ] 蘑菇[mó gu] 沃尔玛[Wò ěr mǎ|@Walmart]'), cue(2, 4, '练习[liàn xí] 蚂蚁[mǎ yǐ] 努力[nǔ lì] 蚂蚁[mǎ yǐ]')];
+    assert.deepEqual(Lines.newWords(st, cues).map((w) => w.tok.zh), ['蘑菇', '蚂蚁', '努力'], 'not 你 (known), a name, or a word you are learning');
+    assert.deepEqual(Lines.newWords(st, cues, 2).map((w) => w.tok.zh), ['蚂蚁', '努力'], 'an HSK word, and the one said twice');
+  });
+});
+
+// ═══ sheets and the phone's Back button ═════════════════════════════════════
+test('sheets: Back closes a sheet and stays on the page; closing it any other way leaves no trace', async () => {
+  await withCards(async ({ clock }) => {
+    watchBack();
+    const count = () => fakeDocument.body.querySelectorAll('.sheet-back').length;
+    const H = fakeHistory;
+    location.hash = '#/words';
+    clock.tick(10);
+    let closed = 0;
+    sheet(h('p', 'one'), { onClose: () => { closed++; } });
+    assert.equal(H.at, 2);
+    H.back();
+    clock.tick(300);
+    assert.deepEqual([closed, count(), location.hash, H.at], [1, 0, '#/words', 1]);
+    // ×, then the next sheet: the entry is taken off, so Back is never one press short
+    const s = sheet(h('p', 'two'));
+    s.close();
+    clock.tick(300);
+    assert.equal(H.at, 1);
+    // one sheet replaces another: still one entry
+    sheet(h('p', 'three'));
+    sheet(h('p', 'four'));
+    clock.tick(300);
+    assert.deepEqual([H.at, count()], [2, 1]);
+    // close and open in one go (search → word)
+    closeSheets();
+    sheet(h('p', 'five'));
+    clock.tick(300);
+    assert.deepEqual([H.at, count()], [2, 1], 'the new sheet is not swept away');
+    // a link in the sheet
+    location.hash = '#/settings';
+    clock.tick(300);
+    assert.deepEqual([location.hash, count()], ['#/settings', 0], 'the link wins');
+    H.back();
+    clock.tick(300);
+    assert.deepEqual([location.hash, H.at], ['#/words', 1], 'back on the page itself, not on its closed sheet');
+  });
+});
+
+test('sheets: a list stays under the word sheet opened from it, and comes back', async () => {
+  await withCards(async ({ clock }) => {
+    const list = h('div.transcript', h('span.w', '想'));
+    sheet(list, { label: 'Transcript' });
+    keepSheetOf(list.querySelector('.w'));
+    sheet(h('p', 'word'), { label: 'Word' });
+    sheet(h('p', 'word 2'), { label: 'Word 2' });
+    clock.tick(300);
+    const labels = () => fakeDocument.body.querySelectorAll('.sheet-back').map((b) => b.querySelector('.sheet-panel').attrs['aria-label'] + (b.classList.contains('under') ? ' (under)' : ''));
+    assert.deepEqual(labels(), ['Transcript (under)', 'Word 2']);
+    fakeHistory.back();
+    clock.tick(300);
+    assert.deepEqual(labels(), ['Transcript']);
+    fakeHistory.back();
+    clock.tick(300);
+    assert.deepEqual(labels(), []);
+  });
+});
+
+// ═══ setup, first paint, colours ════════════════════════════════════════════
+test('setup: how subtitles look applies to videos too; left alone, videos keep pinyin over every word', async () => {
+  await withCards(async ({ app, clock }) => {
+    const root = h('div');
+    const steps = () => { for (const t of ['Get started', 'Next', 'Skip check', 'Next']) click(root.querySelectorAll('button').find((b) => b.textContent === t)); clock.tick(50); };
+    const pick = (group, label) => click(root.querySelectorAll('.seg').find((g) => g.attrs['aria-label'].startsWith(group)).querySelectorAll('button').find((b) => b.textContent === label));
+    renderOnboarding(app, root, () => {});
+    steps();
+    const s = app.state.settings;
+    assert.deepEqual([s.pinyin, s.vidPinyin, s.english, s.vidEnglish], ['smart', 'all', 'delay', 'show']);
+    pick('Pinyin', 'Off');
+    pick('English', 'Tap to reveal');
+    assert.deepEqual([s.pinyin, s.vidPinyin, s.english, s.vidEnglish], ['off', 'off', 'blur', 'blur']);
+    pick('English', 'After each line');
+    assert.deepEqual([s.english, s.vidEnglish], ['delay', 'show'], 'a video has no "after each line"');
+  });
+});
+
+test('setup: the next level of the word check starts at its heading, at the top', async () => {
+  await withCards(async ({ app, clock }) => {
+    const root = h('div');
+    renderOnboarding(app, root, () => {});
+    for (const t of ['Get started', 'Next']) click(root.querySelectorAll('button').find((b) => b.textContent === t));
+    clock.tick(50);
+    root.scrollTop = 300;
+    const next = root.querySelectorAll('button').find((b) => b.textContent === 'Next level');
+    next.focus();
+    click(next);
+    clock.tick(50);
+    assert.equal(root.scrollTop, 0);
+    assert.equal(fakeDocument.activeElement.textContent, 'Quick check · HSK 2');
+  });
+});
+
+test('first paint: nothing from another server holds the page back', () => {
+  for (const [tag] of read('index.html').matchAll(/<link rel="stylesheet"[^>]*>/g)) {
+    if (/href="https?:/.test(tag)) assert.match(tag, /media="print" onload="this\.media='all'"/, tag);
+  }
+});
+
+test('css: subtitles over a video are readable over anything, in both themes', () => {
+  const css = read('css/app.css');
+  const rule = (sel) => css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))[1];
+  const video = rule('.card.type-video');
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+  const lum = (rgb) => { const f = (x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const box = Number(rule('.vsubs.over').match(/background: rgba\(0, 0, 0, ([\d.]+)\)/)[1]);
+  const overWhite = [1 - box, 1 - box, 1 - box];
+  for (const name of ['--t1', '--t2', '--t3', '--t4', '--t5', '--text', '--muted']) {
+    const colour = video.match(new RegExp(`${name}: (#[0-9a-f]{6})`))?.[1];
+    assert.ok(colour, `${name} is set for videos (else the light theme's dark one is used)`);
+    assert.ok(ratio(hex(colour), overWhite) >= 4.5, `${name} ${colour}: ${ratio(hex(colour), overWhite).toFixed(2)}`);
+  }
+  // …and coloured text on light pages
+  const light = rule(':root[data-theme="light"]');
+  for (const name of ['--good-ink', '--warn-ink', '--bad-ink', '--blue-ink', '--star-ink', '--t1', '--t2', '--t3', '--t4', '--t5']) {
+    const colour = light.match(new RegExp(`${name}: (#[0-9a-f]{6})`))[1];
+    assert.ok(ratio(hex(colour), hex('#eef0f6')) >= 4.5, `${name} ${colour}`);
+  }
+  assert.equal(css.split('--good-ink: #15703a').length, 3, 'the same for "Auto" in a light phone');
+});
+
+test('css variables in a card\'s inline style reach the page (the colours of its topic)', () => {
+  const el = h('div', { style: { '--c1': '#ff7a45', width: '10px' } });
+  const set = [];
+  const real = fakeDocument.createElement;
+  fakeDocument.createElement = (tag) => { const e = real(tag); e.style = { setProperty: (k, v) => set.push([k, v]) }; return e; };
+  try { h('div', { style: { '--c1': '#ff7a45', width: '10px' } }); } finally { fakeDocument.createElement = real; }
+  assert.deepEqual(set, [['--c1', '#ff7a45']], 'a real browser ignores style["--c1"] = …');
+  assert.equal(el.style.width, '10px');
+});
+
+test('lessons: a word you tap stops the story, which carries on with that line when the sheet closes', async () => {
+  await withCards(async ({ app, clock }) => {
+    const said = [];
+    let current = null;
+    app.tts = {
+      ready: Promise.resolve(), canSpeak: () => true, estimate: () => 1000,
+      speak(text) { current?.cancel(); said.push(text); let done; const promise = new Promise((r) => { done = r; }); current = { cancel: () => done('canceled'), end: () => done('done') }; return { promise, cancel: current.cancel }; },
+      cancel() { current?.cancel(); },
+    };
+    const lines = ['一', '二', '三'].map((zh) => ({ data: { zh }, charMap: [], el: h('div') }));
+    const player = new LinePlayer(app, lines, { gap: 0 });
+    const next = async () => { await settle(); clock.tick(5); await settle(); };
+    player.play(0);
+    await settle();
+    current.end();
+    await next();
+    assert.deepEqual(said, ['一', '二']);
+    sheet(h('p', 'word'));
+    app.tts.speak('词'); // the word sheet says its word
+    await next();
+    clock.tick(3000);
+    await settle();
+    assert.deepEqual(said, ['一', '二', '词'], 'the story doesn\'t talk over it');
+    assert.equal(player.playing, false);
+    closeSheets();
+    clock.tick(300);
+    await settle();
+    assert.deepEqual(said, ['一', '二', '词', '二']);
+    player.stop();
+    // swiped away while the sheet was open: it stays quiet
+    player.play(2);
+    await settle();
+    sheet(h('p', 'word'));
+    app.tts.speak('词');
+    await next();
+    player.stop();
+    closeSheets();
+    clock.tick(300);
+    await settle();
+    assert.equal(said.at(-1), '词');
+  });
+});
+
+// ═══ what happens on screen while you are doing something else ══════════════
+/** A voice the test drives: what was said, and end() finishes the newest one. */
+function handTts() {
+  let current = null;
+  const tts = {
+    said: [],
+    ready: Promise.resolve(), canSpeak: () => true, estimate: () => 1000,
+    speak(text) {
+      current?.cancel();
+      tts.said.push(text);
+      let done;
+      const promise = new Promise((r) => { done = r; });
+      current = { canceled: false, cancel() { this.canceled = true; done('canceled'); }, end: () => done('done') };
+      tts.current = current;
+      return { promise, cancel: current.cancel.bind(current) };
+    },
+    cancel() { current?.cancel(); },
+  };
+  return tts;
+}
+const storyLines = () => ['一', '二', '三'].map((zh) => ({ data: { zh }, charMap: [], el: h('div') }));
+
+test('lessons: a word tapped in the pause between two lines stops the story there too', async () => {
+  await withCards(async ({ app, clock }) => {
+    const tts = app.tts = handTts();
+    const player = new LinePlayer(app, storyLines(), { gap: 380 });
+    player.play(0);
+    await settle();
+    tts.current.end(); // the line is said: now the pause
+    await settle();
+    sheet(h('p', 'word'));
+    tts.speak('词'); // the word sheet says its word
+    clock.tick(1000);
+    await settle();
+    assert.deepEqual(tts.said, ['一', '词'], 'the story neither talks over the sheet nor cuts the word off');
+    assert.equal(tts.current.canceled, false);
+    assert.equal(player.playing, false);
+    closeSheets();
+    clock.tick(300);
+    await settle();
+    assert.deepEqual(tts.said, ['一', '词', '二'], 'it carries on with the next line');
+    player.stop();
+    // and a story that is about to start while a sheet is up waits for it
+    sheet(h('p', 'word'));
+    player.play(2);
+    await settle();
+    assert.equal(tts.said.length, 3);
+    closeSheets();
+    clock.tick(300);
+    await settle();
+    assert.equal(tts.said.at(-1), '三');
+    player.stop();
+  });
+});
+
+test('quiz card: swiped away while the clip loads, it does not start talking over the next card', async () => {
+  await withCards(async ({ app }) => {
+    const card = quizCard(app, { key: 'f:9', type: 'quiz', qtype: 'context', skill: 'vocab', word: '想', info: lookupWord('想'), example: { item: null, line: { tokens: parseLine('我[wǒ] 想[xiǎng] 吃[chī]'), en: 'x', zh: '我想吃' } }, options: [{ label: 'to want', correct: true }], clip: { vid: 'abcdefghijk', start: 10, end: 12.5 } });
+    click(q(card, '.moment-btn'));
+    await flush();
+    const p = FakePlayer.last;
+    assert.equal(p.vars.autoplay, 0, 'YouTube must not start it on its own');
+    card.deactivate(); // swiped on before the player was ready
+    p.ready();
+    assert.deepEqual(p.calls.filter((c) => c === 'play'), []);
+    assert.equal(q(card, '.moment-note').textContent, '');
+    // back again: the same player plays
+    const orders = (player) => player.calls.filter((c) => c !== 'pause'); // (leaving asks for a pause)
+    click(q(card, '.moment-btn'));
+    assert.deepEqual(orders(p), ['load:9.6-12.8']);
+    // tapped again while a new player is still loading: it waits for it instead of giving orders too early
+    card.destroy();
+    click(q(card, '.moment-btn'));
+    await flush();
+    const p2 = FakePlayer.last;
+    assert.notEqual(p2, p);
+    card.deactivate();
+    click(q(card, '.moment-btn'));
+    assert.deepEqual(orders(p2), []);
+    p2.ready();
+    assert.deepEqual(orders(p2), ['play']);
+  });
+});
+
+test('all lines: subtitles that did not load say so and can be tried again from the list', async () => {
+  await withCards(async ({ app, clock }) => {
+    const realFetch = globalThis.fetch;
+    let broken = true;
+    let release = null;
+    globalThis.fetch = async (url) => {
+      if (url === 'data/subs/index.json') return { ok: true, json: async () => ({ videos: { fffffffffff: { l: 'zh', n: 30 } } }) };
+      if (url !== 'data/subs/fffffffffff.json') return { ok: false };
+      if (release === null) await new Promise((r) => { release = r; }); // the first answer takes a while
+      if (broken) throw new Error('offline');
+      return { ok: true, json: async () => ({ cues: [[0, 4, '你[nǐ] 好[hǎo]', 'Hello']] }) };
+    };
+    try {
+      await Subs.refreshSubsIndex();
+      const video = libVideo({ vid: 'fffffffffff', id: 'yt:fffffffffff', subs: null, subInfo: Subs.subsInfo('fffffffffff') });
+      const card = videoCard(app, { type: 'video', video });
+      await show(card, app);
+      Lines.openTranscript(app, card);
+      await settle();
+      assert.match(openSheet().textContent, /Loading the lines/);
+      release(); // and fails, with the list already waiting
+      await settle();
+      assert.doesNotMatch(openSheet().textContent, /Loading the lines/);
+      assert.match(button('try again').textContent, /Subtitles didn't load/);
+      // the list opened after the failure says so at once, and a second failure offers it again
+      click(inSheet('.sheet-x'));
+      clock.tick(300);
+      Lines.openTranscript(app, card);
+      await settle();
+      click(button('try again'));
+      await settle();
+      assert.ok(button('try again'), 'failed again');
+      broken = false;
+      click(button('try again'));
+      await settle();
+      assert.equal(openSheet().querySelectorAll('.vtr-row').length, 1);
+      assert.equal(button('try again'), undefined);
+    } finally { globalThis.fetch = realFetch; }
+  });
+});
+
+test('lessons: after you leave the feed a slang or character card reads nothing more', async () => {
+  const { slangCard, hanziCard } = await import('../../js/cards/lesson.js');
+  const { items } = await import('../../js/content.js');
+  for (const [make, type] of [[slangCard, 'slang'], [hanziCard, 'hanzi']]) {
+    await withCards(async ({ app, clock }) => {
+      const tts = app.tts = handTts();
+      const item = items.find((i) => i.type === type);
+      const card = make(app, { type, item });
+      card.el.classList.add('active'); // the feed does this, and leaving for another page keeps it
+      const arrive = async () => { card.activate(); await settle(); };
+      const leave = async () => { card.deactivate(); clock.tick(1000); await settle(); };
+      // left while the headword is being said
+      await arrive();
+      const head = tts.current;
+      await leave();
+      assert.equal(head.canceled, true, `${type}: the headword stops`);
+      assert.equal(tts.said.length, 1, `${type}: no examples on the other page`);
+      // left just after it, before the first example
+      await arrive();
+      tts.current.end();
+      await settle();
+      await leave();
+      assert.equal(tts.said.length, 2, `${type}: no examples on the other page`);
+      // and on the card, the headword then the first example
+      await arrive();
+      tts.current.end();
+      await settle();
+      clock.tick(500);
+      await settle();
+      assert.equal(tts.said.at(-1), item.lines[0].zh);
+      card.deactivate();
+    });
+  }
+});
+
+test('cards that speak a moment after they arrive: not once you have left, for the next card or another page', async () => {
+  const { listenCard } = await import('../../js/cards/drills.js');
+  const { toneCard } = await import('../../js/cards/interactive.js');
+  const { speakCard } = await import('../../js/cards/speak.js');
+  const { pictureCard } = await import('../../js/cards/picture.js');
+  const { items } = await import('../../js/content.js');
+  const item = items.find((i) => i.lines?.length > 1);
+  const line = item.lines[0];
+  const options = [{ label: 'a', correct: true }, { label: 'b', correct: false }];
+  const cases = {
+    listen: [listenCard, { type: 'listen', item, line, options, rate: 1 }],
+    quiz: [quizCard, { key: 'q', type: 'quiz', qtype: 'listen', skill: 'listening', word: '想', info: lookupWord('想'), options }],
+    tone: [toneCard, { type: 'tone', word: '想', info: lookupWord('想'), options: [{ label: '3', correct: true }, { label: '4', correct: false }] }],
+    speak: [speakCard, { type: 'speak', item, line }],
+    picture: [pictureCard, { type: 'picture', word: '想' }],
+  };
+  for (const [name, [make, spec]] of Object.entries(cases)) {
+    await withCards(async ({ app, clock }) => {
+      const card = make(app, spec);
+      card.el.classList.add('active'); // the feed does this, and leaving for another page keeps it
+      card.activate();
+      clock.tick(100);
+      card.deactivate();
+      clock.tick(3000);
+      await settle();
+      assert.deepEqual(app.tts.said, [], `${name}: silent on the other page`);
+      card.activate();
+      clock.tick(3000);
+      await settle();
+      assert.ok(app.tts.said.length >= 1, `${name}: speaks when you are back on it`);
+      card.deactivate();
+      card.destroy();
+    });
+  }
+});
+
+test('video card: "Look up" while it is still loading: it waits behind the search, and starts when that closes', async () => {
+  await withCards(async ({ app, clock }) => {
+    const card = videoCard(app, { type: 'video', video: libVideo() });
+    await show(card, app);
+    const p = FakePlayer.last;
+    card.holdForSheet(); // what the Look up button does first
+    sheet(h('p', 'search'), { label: 'Look up' });
+    await flush();
+    p.ready();
+    clock.tick(2500);
+    assert.deepEqual(p.calls.filter((c) => c === 'play'), [], 'silent behind the search');
+    closeSheets();
+    clock.tick(300);
+    await flush();
+    assert.deepEqual(p.calls.filter((c) => c === 'play'), ['play']);
+    card.deactivate();
+  });
+});
+
+test('word sheet: a button that redraws the sheet keeps the focus', async () => {
+  await withCards(async ({ app }) => {
+    const { items } = await import('../../js/content.js');
+    const item = items.find((i) => i.lines?.length > 2);
+    const w = item.lines[1].tokens.find((t) => t.t === 'w' && !t.name);
+    Sheet.openWord(app, w, { itemId: item.id, moment: { item: item.id, line: Stars.lineOf(item.lines[1].tokens), en: item.lines[1].en, title: item.en } });
+    await settle();
+    const press = (find) => {
+      const b = find();
+      b.focus();
+      click(b);
+      assert.notEqual(find(), b, 'the sheet was redrawn');
+    };
+    const focused = () => fakeDocument.activeElement;
+    for (const find of [() => button('After'), () => button('I know it'), () => button('Learning'), () => button('Ignore'), () => inSheet('.ws-star')]) {
+      press(find);
+      assert.equal(focused(), find(), `focus stays on ${find().textContent}`);
+    }
+    // "Before" at the first line has nothing to do any more: the focus stays in the sheet, on Play
+    press(() => button('Before'));
+    press(() => button('Before'));
+    assert.equal(button('Before').attrs.disabled, '');
+    assert.equal(focused(), button('Play this line'));
+    // unstar, then Undo: the Undo button goes away, the focus stays in the sheet
+    press(() => inSheet('.ws-star'));
+    const undo = button('Undo');
+    undo.focus();
+    click(undo);
+    assert.equal(button('Undo'), undefined);
+    assert.equal(focused(), inSheet('.ws-star'));
+    // nothing had the focus (a tap on a phone): the redraw does not take it
+    fakeDocument.body.focus();
+    click(button('Learning'));
+    assert.equal(focused(), fakeDocument.body);
+  });
+});
+
+test('css: on a phone held sideways every rail button is on screen (six on a story with speaking practice)', () => {
+  const css = read('css/app.css');
+  const sideways = css.split('@media (orientation: landscape) and (max-height: 500px) and (max-width: 1099px) {').slice(1).map((s) => s.slice(0, s.search(/^\}/m))).join('\n');
+  assert.match(sideways, /^\s*\.rail-lbl \{ display: none; \}/m, 'icons only, on every kind of card: the labels make six buttons taller than the screen');
+  const icon = Number(sideways.match(/\.rail-btn \.ico \{[^}]*height: (\d+)px/)[1]);
+  const [, bottom, gap] = sideways.match(/\.rail, \.type-video \.rail \{ bottom: calc\(env\(safe-area-inset-bottom\) \+ (\d+)px\);[^}]*gap: (\d+)px/).map(Number);
+  assert.ok(6 * icon + 5 * gap + bottom + 34 <= 375, 'six icons fit 375 px, with room to spare');
 });

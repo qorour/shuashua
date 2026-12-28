@@ -3,8 +3,8 @@
 // that back into the algorithm + your vocabulary model when you move on.
 import { h, toast } from './ui.js';
 import { createCard } from './cards/index.js';
-import { openWord, starWord } from './wordsheet.js';
-import { isStarred, hasMoment, lineOf } from './stars.js';
+import { openWord, starWord, momentOfLine } from './wordsheet.js';
+import { isStarred, hasMoment } from './stars.js';
 import * as R from './recommender.js';
 import * as K from './knowledge.js';
 import { bump, brokenAt } from './store.js';
@@ -13,6 +13,7 @@ import { measurePhrase, wordInfo } from './content.js';
 
 const AHEAD = 4;
 const KEEP_BEHIND = 12;
+const HARDLY_MS = 1200; // on screen for less than this: it hardly had its turn
 
 export class Feed {
   constructor(app, root) {
@@ -69,8 +70,9 @@ export class Feed {
       card.shownAt = Date.now();
       // Seen in the last few days already? Then its words are a re-run: they won't count as new "passes".
       const prev = this.app.state.history[R.historyId(card.spec)];
-      card.rewatch = Boolean(prev && card.shownAt - prev.last < R.FRESH_AFTER_DAYS * 864e5); // the same window the feed uses for "new"
+      card.rewatch = Boolean(prev && (card.replay || card.shownAt - prev.last < R.FRESH_AFTER_DAYS * 864e5)); // the same window the feed uses for "new"
       R.markShown(this.app.state, card.spec, card.shownAt);
+      R.followUpShown(this.app.state, card.spec); // no need to keep that question for the next visit any more
       this.app.store.saveSoon();
     }
     card.activate();
@@ -79,7 +81,7 @@ export class Feed {
   /** What the recommender needs besides your state: the videos that can be shown, your own items, pictures. */
   planContext() {
     const app = this.app;
-    return { videos: app.videos, customItems: app.customItems, pictures: app.pictures, waiting: app.videoSupply().waiting };
+    return { videos: app.videos, customItems: app.customItems, pictures: app.pictures, waiting: R.supplyDue(app.state) && app.videoSupply().waiting };
   }
 
   fill(n) {
@@ -90,17 +92,28 @@ export class Feed {
       try { spec = R.nextCard(app.state, app.session, this.planContext()); } catch (err) { console.error('recommender failed', err); }
       if (!spec) break;
       let card;
-      try { card = createCard(app, spec); } catch (err) { console.error('card failed', spec, err); continue; }
+      try { card = this.make(spec); } catch (err) { console.error('card failed', spec, err); continue; }
       card.sessionBefore = before;
-      card.el.dataset.i = String(this.cards.length);
-      card.el.setAttribute('aria-posinset', String((this.made = (this.made || 0) + 1)));
-      card.el.setAttribute('aria-setsize', '-1');
-      this.prefetchAudio(spec);
-      this.scroller.append(card.el);
-      this.cards.push(card);
-      this.io.observe(card.el);
+      this.insert(card);
     }
     if (!this.cards.length) this.scroller.append(h('div.empty', 'Nothing to show yet. Check your connection or add content in the ＋ tab.'));
+  }
+
+  make(spec) { return createCard(this.app, spec); }
+
+  /** Put a card in at place i (default: at the end), and start watching whether it's on screen. */
+  insert(card, i = this.cards.length) {
+    const after = this.cards[i - 1];
+    if (after) after.el.after(card.el);
+    else if (this.cards[0]) this.cards[0].el.before(card.el);
+    else this.scroller.append(card.el);
+    this.cards.splice(i, 0, card);
+    // Screen readers: "card 12". Counted from the start of the visit, so the ones trimmed away still count.
+    let place = Number(after?.el.getAttribute('aria-posinset') ?? this.cards[i + 1]?.el.getAttribute('aria-posinset') - 1) || 0;
+    for (const c of this.cards.slice(i)) c.el.setAttribute('aria-posinset', String(++place));
+    card.el.setAttribute('aria-setsize', '-1');
+    this.prefetchAudio(card.spec);
+    this.io.observe(card.el);
   }
 
   /** Download the recordings a card will need while it's still a few swipes away. */
@@ -127,6 +140,7 @@ export class Feed {
     this.active = i;
     const card = this.current;
     card.el.classList.add('active');
+    if (card.learned) this.lookAgain(card);
     // Keyboard and screen-reader users: focus follows the card on screen.
     if (this.scroller.contains(document.activeElement) && document.activeElement !== card.el) card.el.focus({ preventScroll: true });
     this.since = performance.now();
@@ -155,9 +169,9 @@ export class Feed {
     try { spec = R.nextCard(this.app.state, this.app.session, this.planContext()); } catch (err) { console.error(err); }
     if (!spec) return;
     let fresh;
-    try { fresh = createCard(this.app, spec); } catch (err) { console.error('card failed', spec, err); return; }
+    try { fresh = this.make(spec); } catch (err) { console.error('card failed', spec, err); return; }
     fresh.sessionBefore = card.sessionBefore; // taking it back means taking back the card it replaced
-    fresh.el.dataset.i = card.el.dataset.i;
+    for (const a of ['aria-posinset', 'aria-setsize']) if (card.el.hasAttribute(a)) fresh.el.setAttribute(a, card.el.getAttribute(a));
     this.io.unobserve(card.el);
     try { card.destroy(); } catch { /* gone */ }
     card.el.replaceWith(fresh.el);
@@ -168,12 +182,76 @@ export class Feed {
     if (i === this.active + 1) setTimeout(() => { if (this.cards[i] === fresh && this.active === i - 1) fresh.warm?.(); }, 300);
   }
 
+  /**
+   * Play this card now (a saved video from the Me page): it goes in right after the card you're on, and the feed goes
+   * to it. A card that hardly had its turn (the app had only just started) stays next in line instead of being skipped.
+   */
+  playNow(spec) {
+    let card;
+    try { card = this.make(spec); } catch (err) { console.error('card failed', spec, err); return; }
+    card.replay = true; // you chose to see it again: its words are no news (see show)
+    const cur = this.current;
+    const early = Boolean(cur && !cur.learned && this.dwell() < HARDLY_MS);
+    if (early) {
+      cur.el.classList.remove('active');
+      this.app.tts.cancel();
+      try { cur.deactivate(); } catch (err) { console.error(err); }
+    }
+    const i = cur && !early ? this.active + 1 : Math.max(0, this.active);
+    if (early) this.active = -1;
+    this.insert(card, i);
+    // Already lined up as well? Once is enough.
+    const id = R.historyId(spec);
+    const twin = this.cards.find((c, k) => k > i && R.historyId(c.spec) === id);
+    R.lineUp(this.app.state, this.app.session, id);
+    this.target = null;
+    this.setActive(i);
+    this.toActive();
+    if (twin) this.replace(twin);
+  }
+
   /** The page is going away (reload, tab closed): learn from the card you were on, once. */
-  flush() {
-    const card = this.current;
+  flush() { this.settle(this.current, this.dwell()); }
+
+  /** You're done with a card (for now): learn from it, unless that has happened already. */
+  settle(card, dwell) {
     if (!card || card.learned || !card.shownAt) return;
     card.learned = true;
-    this.learnFrom(card, this.dwell());
+    this.learnFrom(card, dwell);
+  }
+
+  /** You swiped back to a card: what you do now counts too, on top of what was learned the first time (learnFrom). */
+  lookAgain(card) {
+    card.learned = false;
+    if (card.counted) { // its words were counted: only the lines that come by again count again
+      if (card.seenLines) card.seenLines = [];
+      if (card.seenWords) card.seenWords = new Set();
+    }
+  }
+
+  /**
+   * ⋯ → "Less Sports" ({ lessTopic: 'sports' }) or "Mute this channel" ({ muted: true }): learn it right away, so the
+   * cards already lined up follow, and move on. → a function that takes it all back (Undo).
+   */
+  dismiss(card, said) {
+    const { state, session } = this.app;
+    const { spec } = card;
+    const undo = R.beforeVerdict(state, spec, { topic: said.lessTopic, session });
+    const here = card === this.current;
+    card.learned = true;
+    this.learnFrom(card, here ? this.dwell() : 0, said);
+    card.signals.turnedDown = { liked: card.signals.liked, saved: card.signals.saved }; // (in signals: a redrawn card keeps them)
+    // The very next card is kept as a rule (it's loaded and about to come up), but not when it's what you just turned down.
+    const next = this.cards[this.active + 1]?.spec;
+    const same = said.muted ? next?.video?.ch === spec.video?.ch : (next?.item || next?.video)?.topics?.includes(said.lessTopic);
+    this.refreshUpcoming(this.active + (next && same ? 0 : 1));
+    if (here) this.next();
+    return () => {
+      undo();
+      delete card.signals.turnedDown;
+      this.app.store.saveSoon();
+      this.refreshUpcoming();
+    };
   }
 
   /** Trim only once scrolling has settled: shifting scrollTop mid-swipe makes the feed jump. */
@@ -193,18 +271,36 @@ export class Feed {
     card.el.classList.remove('active');
     this.app.tts.cancel(); // nothing keeps talking over the next card
     try { card.deactivate(); } catch (err) { console.error(err); }
-    if (!card.learned && card.shownAt) { card.learned = true; this.learnFrom(card, this.dwell()); }
+    this.settle(card, this.dwell());
   }
 
-  learnFrom(card, dwell) {
+  /**
+   * Learn from a card you've left. On a second look (card.first says how the first one went) only the difference is
+   * applied. `said`: a verdict from the ⋯ menu instead of how you treated the card (dismiss).
+   */
+  learnFrom(card, dwell, said = null, now = Date.now()) {
     const st = this.app.state;
     const spec = card.spec;
-    const now = Date.now();
-    const signals = { ...card.signals, dwell, expected: card.expected };
+    const first = card.first;
+    if (dwell > 800) {
+      bump(st, 'ms', Math.min(dwell, 10 * 60e3), now);
+      if (!card.tallied) { card.tallied = true; bump(st, 'cards', 1, now); }
+    }
+    // You turned it down with ⋯ and came back to look: that is no second verdict on it, its channel or its title, so
+    // only the minutes count. Unless you have liked or saved it since: then it counts as usual again.
+    const no = card.signals.turnedDown;
+    if (no && !said) {
+      if ((card.signals.liked && !no.liked) || (card.signals.saved && !no.saved)) delete card.signals.turnedDown;
+      else { this.app.store.saveSoon(); this.app.onProgress?.(); return; }
+    }
+    if (first && !said && dwell <= HARDLY_MS && JSON.stringify(card.signals) === first.did) { this.app.store.saveSoon(); this.app.onProgress?.(); return; } // only passing by
+    const signals = { ...card.signals, ...said, dwell, expected: card.expected, ...(first ? { revisit: true, firstE: first.e } : {}) };
     // The video failed to play while it was on screen: swiping past the 🙈 isn't a verdict on it.
     const failedAt = spec.video?.vid ? brokenAt(st, spec.video.vid) : 0;
     if (failedAt && failedAt >= (card.shownAt || 0)) signals.autoSkipped = true;
-    R.learn(st, spec, signals, now, this.app.session);
+    const e = R.learn(st, spec, signals, now, this.app.session);
+    Object.assign(card.signals, { unliked: false, unsaved: false }); // taken back once, not again on every look
+    if (!said && !signals.autoSkipped) card.first = { e, did: JSON.stringify(card.signals) };
     const item = spec.item;
     const engaged = signals.completed || dwell >= 0.4 * card.expected;
     // Subtitle words you actually had on screen count as sightings, like words in a story. A due word
@@ -213,15 +309,17 @@ export class Feed {
     if (spec.video && card.seenLines?.length) {
       const out = K.watchedSubtitles(st, {
         vid: spec.video.platform === 'ig' ? null : spec.video.vid, words: [...(card.seenWords || [])], lines: card.seenLines, looked: card.looked,
-        since: card.shownAt, engaged, rewatch: Boolean(card.rewatch), heard: spec.video.subInfo?.l === 'zh', wild: st.settings.wildReviews !== false, now,
+        since: card.shownAt, engaged, rewatch: Boolean(card.rewatch || card.counted), heard: spec.video.subInfo?.l === 'zh', wild: st.settings.wildReviews !== false, now,
       });
       this.noteWildReviews(out.passed);
     }
     // Watched a clip, reel or subtitled video properly? Queue a quick check on one new word from it.
-    R.noteFollowUp(st, this.app.session, spec, card, signals);
+    // (On a second look only when you tapped something: that's the word worth asking.)
+    if (!said && (!card.counted || card.looked?.size)) R.noteFollowUp(st, this.app.session, spec, card, signals, now);
     if (item?.words && engaged && !['quiz', 'review', 'checkin', 'tone', 'picture'].includes(spec.type)) {
-      K.expose(st, item.words, card.looked, now);
-      if (spec.type === 'clip' && signals.completed && item.words.length >= 4) {
+      const rewatch = Boolean(card.rewatch || card.counted); // played again, or a second look: nothing new was read
+      K.expose(st, item.words, card.looked, now, { rewatch });
+      if (!rewatch && spec.type === 'clip' && signals.completed && item.words.length >= 4) {
         const rate = card.looked.size / item.words.length;
         if (rate > 0.25) K.nudgeLevel(st, -0.05);
         else if (rate === 0 && dwell >= 0.8 * card.expected) K.nudgeLevel(st, 0.02);
@@ -231,10 +329,7 @@ export class Feed {
       const prog = st.series[item.series] || { ep: 0, last: 0 };
       st.series[item.series] = { ep: Math.max(prog.ep, item.ep), last: now };
     }
-    if (dwell > 800) {
-      bump(st, 'ms', Math.min(dwell, 10 * 60e3));
-      bump(st, 'cards');
-    }
+    if (engaged) card.counted = true;
     this.app.store.saveSoon();
     this.app.onProgress?.();
   }
@@ -279,7 +374,17 @@ export class Feed {
     if (!this.paused) return;
     this.paused = false;
     this.since = performance.now();
-    if (this.current) this.show(this.current);
+    const card = this.current;
+    if (!card) return;
+    if (card.learned) { this.acc = 0; this.lookAgain(card); } // the page was put away (flush) and is back: carry on from there
+    this.toActive();
+    this.show(card);
+  }
+
+  /** Make sure the card you're on is the one in view (at once: a hidden feed, on another page, can't scroll). */
+  toActive() {
+    const el = this.current?.el;
+    if (el && Math.abs(this.scroller.scrollTop - el.offsetTop) > 1) this.scroller.scrollTo({ top: el.offsetTop, behavior: 'instant' });
   }
 
   /** Drop cards far behind you so long sessions stay light. */
@@ -297,10 +402,10 @@ export class Feed {
   /**
    * A setting that changes what gets planned (level, feed style, interests…): plan again the cards you
    * haven't reached yet. The session is put back the way it was before they were planned, so the
-   * pacing (when the next drill is due, the card count…) doesn't drift.
+   * pacing (when the next drill is due, the card count…) doesn't drift. The next card stays: it's loaded already.
+   * keep: the last card to keep (dismiss also drops the next one when it's what you just turned down).
    */
-  refreshUpcoming() {
-    const keep = this.active + 1;
+  refreshUpcoming(keep = this.active + 1) {
     const dropped = this.cards.splice(keep + 1);
     const session = this.app.session;
     for (const c of dropped) {
@@ -314,7 +419,11 @@ export class Feed {
     const snap = dropped.find((c) => c.sessionBefore)?.sessionBefore; // before the first dropped card was planned
     if (snap) {
       R.restoreSession(session, snap, ['boost', 'followUp', 'lastFollowUp']); // how you reacted since stays
-      for (const c of this.cards) session.keys.add(c.spec.key);
+      for (const c of this.cards) {
+        session.keys.add(c.spec.key);
+        if (c.replay) session.keys.add(R.historyId(c.spec));
+        if (c.spec.video && !c.shownAt) R.lineUp(this.app.state, session, c.spec.video.id); // still waiting its turn
+      }
     } else session.types.splice(Math.max(0, session.types.length - dropped.length));
     // A follow-up quiz was among the cards taken back: its word goes back in the queue (planning it
     // used the queue up), so planning the cards again brings it back instead of losing it.
@@ -356,12 +465,12 @@ export class Feed {
   /** Make card i again from a spec (default: its own), keeping what you did on it and what it showed. */
   rebuild(i, spec = this.cards[i].spec) {
     const old = this.cards[i];
-    const card = createCard(this.app, spec);
-    for (const k of ['signals', 'looked', 'shownAt', 'learned', 'rewatch', 'sessionBefore']) if (old[k] !== undefined) card[k] = old[k];
+    const card = this.make(spec);
+    for (const k of ['signals', 'looked', 'shownAt', 'learned', 'rewatch', 'replay', 'first', 'counted', 'tallied', 'sessionBefore']) if (old[k] !== undefined) card[k] = old[k];
+    card.drawRail?.(); // the heart and the bookmark, as you left them
     // Subtitle words and lines already on screen still count for the word model and the follow-up quiz.
     if (old.seenWords) card.seenWords = old.seenWords;
     if (old.seenLines) card.seenLines = old.seenLines;
-    card.el.dataset.i = old.el.dataset.i;
     for (const a of ['aria-posinset', 'aria-setsize']) if (old.el.hasAttribute(a)) card.el.setAttribute(a, old.el.getAttribute(a));
     const focused = old.el.contains(document.activeElement);
     this.io.unobserve(old.el);
@@ -373,35 +482,38 @@ export class Feed {
     return card;
   }
 
+  cardOf(el) {
+    const cardEl = el.closest('.card');
+    return this.cards.find((c) => c.el === cardEl);
+  }
+
   /**
    * Where you are with a tapped word, for a ⭐ star to keep: a video card knows its subtitle line and time
    * (card.momentFor); any other card gives the line the word is in.
    */
-  momentOf(card, w) {
-    const zh = w._tok.zh;
-    const fromCard = card?.momentFor?.(zh);
-    if (fromCard) return fromCard;
-    const line = w.closest('.zh-line');
-    if (!line?._tokens) return null;
-    const item = card?.spec.item;
-    const en = line.parentElement?.querySelector('.en-line')?.textContent || '';
-    return { item: item?.id || null, line: lineOf(line._tokens), en, title: item?.en || '' };
-  }
+  momentOf(card, w) { return card?.momentFor?.(w._tok.zh) || momentOfLine(w, card?.spec.item); }
 
   /** Press and hold a word: ⭐ star it on the spot, with this moment; the video keeps playing. */
   bindLongPress() {
     const HOLD_MS = 480;
     let timer = null;
     let start = null;
+    let frozen = null; // the card whose subtitle line your finger keeps in place
     this.suppressClick = false;
-    const cancel = () => { clearTimeout(timer); timer = null; start = null; };
+    const cancel = () => { clearTimeout(timer); timer = null; start = null; frozen?.holdLine(false); frozen = null; };
     this.scroller.addEventListener('pointerdown', (e) => {
       this.suppressClick = false; // a new press: whatever the last one was, it's over
-      const w = e.target.closest('.w');
-      if (!w?._tok || w.classList.contains('name') || (e.pointerType === 'mouse' && e.button !== 0)) return;
       cancel();
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       start = { x: e.clientX, y: e.clientY };
-      timer = setTimeout(() => { timer = null; this.starHeld(w); }, HOLD_MS);
+      const card = this.cardOf(e.target);
+      // A finger on the subtitles: the line waits, so the word under it is still there when you let go.
+      if (card?.holdLine && e.target.closest('.vsubs')) { frozen = card; card.holdLine(true); }
+      const w = e.target.closest('.w');
+      if (!w?._tok || w.classList.contains('name')) return;
+      // Where the word is, is worked out now: by the time the star comes, the video may have moved on.
+      const moment = this.momentOf(card, w);
+      timer = setTimeout(() => { timer = null; this.starHeld(w, card, moment); }, HOLD_MS);
     });
     this.scroller.addEventListener('pointermove', (e) => { if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel(); });
     for (const t of ['pointerup', 'pointercancel', 'pointerleave']) this.scroller.addEventListener(t, cancel);
@@ -411,11 +523,9 @@ export class Feed {
     this.scroller.addEventListener('contextmenu', (e) => { if (e.target.closest('.w')) e.preventDefault(); });
   }
 
-  starHeld(w) {
+  starHeld(w, card, moment) {
     this.suppressClick = true; // however long you keep holding: the click when you let go is swallowed (the next press resets it)
-    const card = this.cards.find((c) => c.el === w.closest('.card'));
     const tok = w._tok;
-    const moment = this.momentOf(card, w);
     const already = isStarred(this.app.state, tok.zh);
     if (already && (!moment || hasMoment(this.app.state, tok.zh, moment))) { toast(`⭐ ${tok.zh} is already starred. Tap it to see where`, 2200); return; }
     const info = wordInfo(tok);
@@ -425,7 +535,7 @@ export class Feed {
     const burst = h('span.star-burst', { 'aria-hidden': 'true' }, '★');
     w.append(burst);
     setTimeout(() => burst.remove(), 900);
-    toast(already ? `⭐ Kept this moment for ${tok.zh} too` : `⭐ ${tok.zh} starred: it'll stand out and come first in your reviews`, 2600);
+    toast(already ? `⭐ Kept this moment for ${tok.zh} too` : `⭐ ${tok.zh} starred: it'll stand out and come back sooner in your reviews`, 2600);
   }
 
   bindTaps() {
@@ -434,8 +544,7 @@ export class Feed {
     this.bindLongPress();
     this.scroller.addEventListener('click', (e) => {
       const w = e.target.closest('.w');
-      const cardEl = e.target.closest('.card');
-      const card = this.cards.find((c) => c.el === cardEl);
+      const card = this.cardOf(e.target);
       if (w && w._tok) {
         e.stopPropagation();
         if (card) {

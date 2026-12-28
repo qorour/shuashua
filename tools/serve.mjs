@@ -153,6 +153,9 @@ const server = http.createServer(async (req, res) => {
     if (inside.startsWith('..') || path.isAbsolute(inside) || inside.split(path.sep).some((s) => s.startsWith('.'))) { res.writeHead(403).end('Forbidden'); return; }
     let stat = await fs.stat(file).catch(() => null);
     if (stat?.isDirectory()) { file = path.join(file, 'index.html'); stat = await fs.stat(file).catch(() => null); }
+    // A recording of your own text is not among the others (those go to GitHub): only this server has it (tools/say.mjs).
+    const own = !stat && say && rel.match(/^\/audio\/x\/([0-9a-f]{12}\.mp3)$/);
+    if (own) { file = path.join(say.localDir, own[1]); stat = await fs.stat(file).catch(() => null); }
     if (!stat) throw new Error('missing');
     const ext = path.extname(file);
     const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;

@@ -72,14 +72,18 @@ test('reviews: starred words come first, and their gaps grow more slowly', () =>
   assert.deepEqual(K.dueWords(st, now), ['一', '二', '三']);
   S.star(st, '三');
   assert.deepEqual(K.dueWords(st, now), ['三', '一', '二'], 'the starred word leads, then the most overdue');
-  const plain = K.grade(st, '一', 2, now).iv;
-  const starred = K.grade(st, '三', 2, now).iv;
-  assert.equal(plain, 1);
-  assert.equal(starred, Math.round(1 * K.STAR_PACE * 10) / 10, 'a starred word comes back sooner');
-  // …and keeps coming back sooner, so it takes longer to count as known
-  let a = 0; let b = 0;
-  for (let i = 0; i < 8; i++) { a = K.grade(st, '一', 2, now).iv; b = K.grade(st, '三', 2, now).iv; }
-  assert.ok(b < a, `${b} < ${a}`);
+  // The first right answer brings both back tomorrow; from there the starred word's gaps grow more slowly…
+  assert.equal(K.grade(st, '一', 2, now).iv, 1);
+  assert.equal(K.grade(st, '三', 2, now).iv, 1);
+  for (let i = 0; i < 3; i++) {
+    const plain = K.grade(st, '一', 2, st.words['一'].due).iv;
+    const starred = K.grade(st, '三', 2, st.words['三'].due).iv;
+    assert.ok(starred < plain, `${starred} < ${plain}`);
+  }
+  // …but they do grow: it counts as known within eight right answers.
+  let n = 4;
+  while (K.status(st, '三') !== K.KNOWN && n < 9) { K.grade(st, '三', 2, st.words['三'].due); n++; }
+  assert.ok(n <= 8, `${n} answers, ${st.words['三'].iv} days`);
 });
 
 test('feed: reviews replay where you starred a word; starring words in a video counts for it', () => {
@@ -123,6 +127,47 @@ test('feed: "⭐ a word you starred": the line it was starred in, four words to 
   assert.equal(R.starredReady(st, now + 3600e3), false, 'shown in the last 12 hours: rests');
   assert.equal(R.starredReady(st, now + 13 * 3600e3), true);
   assert.deepEqual([st.starred['火锅'].ok, st.starred['饺子'].miss], [1, 1]);
+});
+
+test('feed: a starred word with a long line and a short one is asked with the one that fits a phone', () => {
+  const st = defaultState();
+  const long = `${'我[wǒ] 喜欢[xǐ huan] 吃[chī] '.repeat(8)}火锅[huǒ guō]`; // 42 characters
+  S.star(st, '火锅', { moment: at('aaaaaaaaaaa', 10) }, 1000);
+  S.star(st, '火锅', { moment: at('bbbbbbbbbbb', 20, { line: long }) }, 2000);
+  assert.equal(R.starredSpec(st, null, 9e8).moment.vid, 'aaaaaaaaaaa');
+  // only a long one: still asked (the card scrolls)
+  const only = defaultState();
+  S.star(only, '火锅', { moment: at('bbbbbbbbbbb', 20, { line: long }) }, 2000);
+  assert.equal(R.starredSpec(only, null, 9e8).moment.vid, 'bbbbbbbbbbb');
+});
+
+test('feed: the starred gap never offers a second right answer, and leaves ignored words out', () => {
+  const st = defaultState();
+  const now = 100 * 864e5;
+  const line = '我[wǒ] 今天[jīn tiān] 很[hěn] 高兴[gāo xìng]';
+  S.star(st, '高兴', { moment: { item: 'x', line, en: 'I am very happy today.' } }, now - 5000);
+  S.star(st, '快乐', {}, now - 4000); // "happy" too
+  S.star(st, '环境', {}, now - 3000);
+  S.star(st, '火锅', { gloss: 'hotpot' }, now - 2000);
+  for (const zh of ['高兴', '快乐', '环境', '火锅']) K.setStatus(st, zh, K.LEARNING, now - 1000);
+  for (let i = 0; i < 40; i++) {
+    const spec = R.starredSpec(st, { keys: new Set() }, now);
+    assert.equal(spec.options.length, 4);
+    assert.ok(!spec.options.includes('快乐'), spec.options.join());
+    assert.ok(spec.options.includes('环境') && spec.options.includes('火锅'), 'your other starred words are still the choices');
+  }
+});
+
+test('feed: an ignored word makes no starred card, as the question or as a choice', () => {
+  const st = defaultState();
+  const now = 100 * 864e5;
+  S.star(st, '高兴', { moment: { item: 'x', line: '我[wǒ] 很[hěn] 高兴[gāo xìng]' } }, now - 5000);
+  S.star(st, '火锅', { gloss: 'hotpot' }, now - 2000);
+  K.setStatus(st, '火锅', K.IGNORED, now);
+  for (let i = 0; i < 40; i++) assert.ok(!R.starredSpec(st, { keys: new Set() }, now).options.includes('火锅'));
+  K.setStatus(st, '高兴', K.IGNORED, now);
+  assert.equal(R.starredReady(st, now), false, 'the only word with a line is ignored');
+  assert.equal(R.starredSpec(st, { keys: new Set() }, now), null);
 });
 
 test('pinyin: the interjections 嗯 ǹg / ńg / ň and 呣 ḿ are valid, with their tones', () => {

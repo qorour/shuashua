@@ -1,5 +1,6 @@
 // Loads all authored content, builds the glossary + word index, and normalizes every item
 // into one shape the recommender and the card renderers understand. DOM-free.
+import { rnd } from './random.js'; // one set of dice for the whole feed, so tests are repeatable
 import dictSrc from '../data/dict.js';
 import clips from '../data/clips.js';
 import series from '../data/series.js';
@@ -71,9 +72,22 @@ export function wordLevel(zh) {
   return glossary.get(zh)?.name ? 0 : 4;
 }
 
+// Notes in the full dictionary that only take up room on a button (or, in Chinese, give the answer away):
+// "(coll.) to chat" → "to chat", "basket (只)" → "basket". A sense that is all brackets stays.
+const NOTES = /^\((?:bound form|coll\.|colloquial|literary|formal|old|archaic|dialect|slang|fig\.|onom\.|idiom|loanword|Tw|bound)\)\s+(?=\S)|\s*\((?:CL|measure word):[^()]*\)|\s*\([^()]*[\u3400-\u9fff][^()]*\)/g;
+const LONGEST = 44;
+function tidySense(s) {
+  let out = s.replace(NOTES, '').trim() || s;
+  if (out.length > LONGEST) out = out.replace(/\s*\([^()]*\)/g, '').trim() || out;
+  return out.length > LONGEST ? `${out.slice(0, LONGEST).replace(/[\s,]+\S*$/, '')}…` : out;
+}
+
+/** The separate meanings in a dictionary line: "to amaze; astonished" → ['to amaze', 'astonished']. */
+export const sensesOf = (g) => String(g || '').split(/\s*[;·]\s*/).filter(Boolean).map(tidySense);
+
 /** A meaning short enough for an answer button: the first sense, plus the second when both fit. */
 export function shortGloss(g, max = 26) {
-  const parts = String(g || '').split(/\s*[;·]\s*/).filter(Boolean);
+  const parts = sensesOf(g);
   if (!parts.length) return '';
   return parts[1] && parts[0].length + parts[1].length + 2 <= max ? `${parts[0]}, ${parts[1]}` : parts[0];
 }
@@ -179,7 +193,7 @@ export function exampleFor(zh, excludeId = null) {
   if (!refs.length) return null;
   const scored = refs.map((r) => ({ r, len: byId.get(r.id).lines[r.line].zh.length }));
   scored.sort((a, b) => a.len - b.len);
-  const pick = scored[Math.floor(Math.random() * Math.min(3, scored.length))].r;
+  const pick = scored[Math.floor(rnd() * Math.min(3, scored.length))].r;
   return { item: byId.get(pick.id), line: byId.get(pick.id).lines[pick.line] };
 }
 

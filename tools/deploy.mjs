@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // Put ShuaShua online (free, GitHub Pages) so your phone can use it anywhere: no shared Wi-Fi.
 //   npm run deploy            first time: walks you through it (about 3 minutes); later: sends your changes
+//   npm run deploy -- --no-wait    don't wait until the site has them (Ctrl+C while it waits does the same)
 // What it does: makes this folder a git repo, connects it to a GitHub repo you create (or creates it
 // with the GitHub CLI if you have `gh`), helps you save a GitHub sign-in (so `npm run dev` can send new
-// subtitles by itself), commits, catches up with GitHub and pushes. GitHub then builds the site
-// (.github/workflows/deploy.yml) at https://<you>.github.io/<repo>/.
+// subtitles by itself), runs the checks GitHub will run (tools/preflight.mjs: nothing is sent when one fails), commits,
+// catches up with GitHub and pushes. GitHub then builds the site (.github/workflows/deploy.yml) at
+// https://<you>.github.io/<repo>/, and it only says "Live" once the site itself has the new version (tools/live.mjs).
 // Your email stays private: commits from this folder use your GitHub "noreply" address.
 // data/youtube.json is not sent from here after the first time: the daily GitHub job owns that file.
 import { spawnSync } from 'node:child_process';
@@ -13,12 +15,14 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { ROOT } from './subs-core.mjs';
-import { gitInfo, ensureNoreplyIdentity, catchUp, pushHead, classifyGitError, runQuiet, busyReason, wrongBranch, QUIET_ENV, LIBRARY_FILE } from './publish.mjs';
+import { preflight } from './preflight.mjs';
+import { confirmLive } from './live.mjs';
+import { gitInfo, ensureNoreplyIdentity, catchUp, pushHead, classifyGitError, runQuiet, busyReason, wrongBranch, holdGit, QUIET_ENV, LIBRARY_FILE } from './publish.mjs';
 
 // ---------- .gitignore ----------
 /** Things that must never be committed (big, private or machine-made). Lines may be written with or without a trailing slash. */
-// …plus files caught half-written (a dictionary build, a word recording, a list being saved): never committed.
-export const IGNORE_LINES = ['node_modules/', '.venv/', '.cache/', '_site/', '.claude/', '__pycache__/', '*.pyc', '*.log', '.DS_Store', '.env', 'data/cedict.tmp-*/', 'audio/x/*.part', 'data/*.tmp'];
+// …plus files caught half-written (a dictionary build, a word recording, a list being saved), and your exported progress: the repo is public.
+export const IGNORE_LINES = ['node_modules/', '.venv/', '.cache/', '_site/', '.claude/', '__pycache__/', '*.pyc', '*.log', '.DS_Store', '.env', 'data/cedict.tmp-*/', 'audio/x/*.part', 'data/*.tmp', 'shuashua-progress*', 'shuashua-sync*'];
 const sameLine = (l) => l.trim().replace(/^\//, '').replace(/\/+$/, '');
 
 /** Add whichever of IGNORE_LINES the folder's .gitignore doesn't already cover (`.venv` counts as `.venv/`). → the lines added. */
@@ -170,14 +174,17 @@ function explain(say, kind, out, { owner, name, branch = 'main' } = {}) {
 // ---------- the walk-through ----------
 /**
  * Everything `npm run deploy` does. Everything outside this function's arguments (the folder, the questions, the GitHub
- * CLI, the Pages check) can be swapped, which is how the tests run it against throw-away repos.
- * → { ok, site?, first? }
+ * CLI, the Pages check, the checks before sending, the look at the site afterwards) can be swapped, which is how the
+ * tests run it against throw-away repos. `wait: false` doesn't wait for the site; `signal` stops the waiting.
+ * → { ok, site?, first?, live? }
  */
 export async function deploy({
   root = ROOT, ask = terminalAsk(), say = defaultSay, gh = ghState, git = livenGit(root),
   checkPush = defaultCheckPush, pagesCheck = defaultPagesCheck, keychain = keychainHelper, lookup,
+  check = preflight, confirm = confirmLive, wait = true, signal = null,
 } = {}) {
   const fail = (m, extra = {}) => { say(`✗ ${m}`); return { ok: false, ...extra }; };
+  let release = null; // this folder's git is ours from the first `git add` to the push (holdGit in tools/publish.mjs)
   try {
     if (spawnSync('git', ['--version'], { stdio: 'ignore' }).status !== 0) return fail('git isn\'t installed. Install it (https://git-scm.com/downloads), then run this again.');
 
@@ -217,6 +224,12 @@ export async function deploy({
     const { owner, name } = info;
     const branch = info.branch || 'main';
 
+    // A running `npm run dev` sends subtitles by itself: let one that is under way finish, and keep the next out.
+    release = holdGit(root);
+    if (!release) say('New subtitles are being sent from this folder right now; waiting for that to finish…');
+    for (let i = 0; !release && i < 600; i++) { await new Promise((r) => setTimeout(r, 1000)); release = holdGit(root); }
+    if (!release) return fail('something else is still working with git in this folder. Try again in a few minutes', { kind: 'busy' });
+
     // Don't pile commits onto git work you left half-done, and don't push to a branch the site isn't built from.
     const stuck = (await busyReason(git, root)) || wrongBranch(root, branch);
     if (stuck) return fail(`${stuck}. Nothing was committed or sent.`, { kind: 'busy' });
@@ -229,6 +242,17 @@ export async function deploy({
     const first = (await git(['rev-parse', '--verify', '-q', 'HEAD'])).code !== 0;
     await git(['add', '-A']);
     if (!first && (await git(['ls-files', '--error-unmatch', LIBRARY_FILE])).code === 0) await git(['reset', '-q', '--', LIBRARY_FILE]);
+    // The checks GitHub will do, done here first: a build that fails there leaves the phone on its old version.
+    const checked = await check({ root, git, say });
+    if (!checked.ok) {
+      say(`✗ ${checked.problems[0]}`);
+      for (const more of checked.problems.slice(1)) say(`    ${more}`);
+      const anyway = checked.tests && yes(await ask('Send it anyway? The site will most likely stay on its old version. [y/N] '), false);
+      if (!anyway) {
+        await git(['reset', '-q']); // nothing half-added is left behind; your files are untouched
+        return fail('nothing was sent. Fix that, then run npm run deploy again', { kind: 'check' });
+      }
+    } else if (checked.tested) say('✓ all checks passed');
     if ((await git(['diff', '--cached', '--quiet'])).code !== 0) {
       const c = await git(['commit', '-q', '-m', first ? 'ShuaShua 刷刷' : 'ShuaShua: update']);
       if (c.code !== 0) {
@@ -285,10 +309,9 @@ export async function deploy({
       // The push already started a build; if Pages was only just switched on it may have failed, so queue one more (harmless otherwise).
       if (pagesOn && firstPublish) ghRun(['workflow', 'run', 'deploy.yml', '--repo', repo]);
     }
-    say('');
-    say('✓ done.');
     if (!pagesOn && firstPublish) {
       // The build started the moment the files arrived (before Pages was switched on) so it may fail at "configure-pages". Start it again afterwards.
+      say('');
       say(`One last click (first time only): ${pagesUrl} → "Build and deployment" → Source: GitHub Actions.`);
       await ask('Press Enter once the Source says GitHub Actions (then I start the site build again): ');
       for (let i = 0; i < 3 && (await pagesCheck(owner, name)) === false; i++) {
@@ -299,19 +322,43 @@ export async function deploy({
       else say(`Couldn't start it again from here: open https://github.com/${owner}/${name}/actions → Deploy → Run workflow.`);
       say(`If the site still shows "404" after 5 minutes: https://github.com/${owner}/${name}/actions → Deploy → Run workflow.`);
     }
-    say(`Your site (ready in about 2 minutes): ${info.site}`);
+
+    // 8. Sent is not the same as live: ask the site itself. (Nothing more is committed here: sends may go on.)
+    release();
+    release = null;
+    let live = null;
+    if (wait) {
+      const sha = (await git(['rev-parse', 'HEAD'])).out.trim();
+      say('Waiting for the site to update (about 2 minutes; Ctrl+C stops waiting, not the update)…');
+      live = await confirm({ site: info.site, owner, name, sha, git, signal, onStep: (t) => say(`  ${t}`) });
+      if (live.live) say(live.secs > 0 ? `✓ Live after ${live.secs} s` : '✓ Live (the site already has this version)');
+      else if (live.failed) {
+        say(`  Look here: ${live.url}`);
+        return fail(`the site did NOT update: ${live.why}. Your phone stays on the old version until that is fixed`, { kind: 'site', site: info.site, first: firstPublish, live });
+      } else if (live.stopped) say(`Stopped waiting. GitHub carries on by itself: ${live.url}`);
+      else say(`${live.why[0].toUpperCase()}${live.why.slice(1)}. It may still be on its way: ${live.url}`);
+    }
+    say('');
+    say(`Your site${live?.live ? '' : ' (ready in about 2 minutes)'}: ${info.site}`);
     say('On the phone: open it, then Share → Add to Home Screen (iPhone) or menu → Install app (Android).');
     say('From now on, `npm run dev` sends new subtitles there by itself (Settings → Your phone shows a QR code).');
-    return { ok: true, site: info.site, first: firstPublish };
+    return { ok: true, site: info.site, first: firstPublish, live };
   } catch (err) {
     return fail(err.message);
-  }
+  } finally { release?.(); }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log('\n  刷刷 ShuaShua → GitHub Pages\n');
   const ask = terminalAsk();
-  const r = await deploy({ ask });
+  // Ctrl+C while waiting for the site only stops the waiting; at any other moment it ends the program as usual.
+  const stop = new AbortController();
+  const confirm = async (o) => {
+    const onInt = () => stop.abort();
+    process.once('SIGINT', onInt);
+    try { return await confirmLive(o); } finally { process.removeListener('SIGINT', onInt); }
+  };
+  const r = await deploy({ ask, confirm, signal: stop.signal, wait: !process.argv.includes('--no-wait') });
   ask.close();
   process.exit(r.ok ? 0 : 1);
 }

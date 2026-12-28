@@ -338,7 +338,8 @@ export class TTS {
       const rec = this.recordedFor(text, code);
       if (!rec || this.fetched.has(rec.f)) continue;
       this.fetched.add(rec.f);
-      fetch(`audio/${rec.f}.mp3`).catch(() => this.fetched.delete(rec.f));
+      // (read to the end: an unread response keeps the old service worker busy, and an update would wait for it)
+      fetch(`audio/${rec.f}.mp3`).then((r) => r.arrayBuffer?.()).catch(() => this.fetched.delete(rec.f));
     }
   }
 

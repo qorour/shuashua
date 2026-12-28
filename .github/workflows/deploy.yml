@@ -31,7 +31,9 @@ jobs:
 
       - name: Refresh YouTube library
         if: github.event_name != 'push'
-        run: node tools/refresh-youtube.mjs || echo "::warning::Refresh failed: keeping the existing library"
+        # A block (|), not one line: unquoted text with ": " in it makes the whole file unreadable to GitHub.
+        run: |
+          node tools/refresh-youtube.mjs || echo "::warning::Refresh failed, keeping the existing library"
 
       # Subtitles aren't made here: they're made on your PC (`npm run dev`: speech recognition +
       # translation) and arrive with its pushes. New videos join the feed once their subtitles exist.
@@ -81,6 +83,9 @@ jobs:
         run: |
           mkdir -p _site
           cp -r index.html manifest.webmanifest sw.js css js data icons audio _site/
+          # Names this version (phones keep their own copy of the app until the name changes) and writes build.json
+          # (how your PC sees that the site really updated). It stops the build when it can't.
+          node tools/stamp.mjs _site
 
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

@@ -8,7 +8,7 @@ import { lineCode } from '../voices.js';
 import * as K from '../knowledge.js';
 import { bump } from '../store.js';
 import { openWord } from '../wordsheet.js';
-import { shell, standardRail, railButton } from './base.js';
+import { shell, standardRail, railButton, onArrival } from './base.js';
 
 export function pictureCard(app, spec) {
   const st = app.state;
@@ -18,7 +18,6 @@ export function pictureCard(app, spec) {
   el.classList.add('picture');
   const ex = exampleFor(zh);
   const say = (text, opts) => app.tts.speak(text, { rate: st.settings.rate, voiceURI: st.settings.voiceURI, ...opts });
-  const onScreen = () => el.classList.contains('active');
 
   const word = h('button.pic-word', { 'aria-label': `${zh} ${info.py}: ${info.gloss}`, onclick: (e) => { e.stopPropagation(); card.signals.lookups++; card.looked.add(zh); openWord(app, zh, { itemId: ex?.item.id }); } },
     renderWordBig(info, app), h('span.pic-py', renderPinyin(info, app)));
@@ -41,17 +40,15 @@ export function pictureCard(app, spec) {
     h('div.pic-answer', word, h('div.pic-gloss', info.gloss || ''), exLine, actions));
   body.append(h('div.pic-spacer'), panel);
 
-  let timer;
   const reveal = () => {
     panel.classList.add('revealed');
     say(zh, { code: 'w', py: info.py, rate: Math.min(0.9, st.settings.rate) }).promise.then((r) => {
-      if (r === 'canceled' || !ex || !onScreen() || !st.settings.autoplay) return;
-      setTimeout(() => { if (onScreen()) say(ex.line.zh, { code: lineCode(ex.item, ex.line) }); }, 350);
+      if (r === 'canceled' || !ex || !card.here || !st.settings.autoplay) return;
+      setTimeout(() => { if (card.here) say(ex.line.zh, { code: lineCode(ex.item, ex.line) }); }, 350);
     });
   };
   card.expected = 7000;
-  card.activate = () => { clearTimeout(timer); timer = setTimeout(() => { if (onScreen()) reveal(); }, panel.classList.contains('revealed') ? 200 : 1300); };
-  card.deactivate = () => clearTimeout(timer);
+  onArrival(card, () => (panel.classList.contains('revealed') ? 200 : 1300), reveal);
   card.togglePlay = () => (panel.classList.contains('revealed') ? say(zh, { code: 'w', py: info.py }) : reveal());
   standardRail(app, card, [railButton('sound', 'Hear it', () => (panel.classList.contains('revealed') ? say(zh, { code: 'w', py: info.py }) : reveal()))]);
   return card;

@@ -23,16 +23,28 @@ function examples(app, card, item, { gap = 600 } = {}) {
     onLine: (i) => {
       rows.forEach((r, k) => r.el.classList.toggle('current', k === i));
       const el = rows[i]?.el;
-      if (el) box.scrollTo({ top: Math.max(0, el.offsetTop - 8), behavior: 'smooth' });
+      if (el) box.scrollTo({ top: Math.max(0, el.offsetTop - 8), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     },
     onDone: () => { card.signals.completed = true; },
     onNoVoice: () => { rows.forEach((r) => r.enEl.classList.add('revealed')); card.signals.completed = true; },
     onBlocked: () => {},
   });
   card.expected = item.lines.reduce((a, l) => a + app.tts.estimate(l.zh, app.state.settings.rate) + gap, 6000);
-  const onScreen = () => card.el.classList.contains('active');
-  card.activate = () => { if (app.state.settings.autoplay) setTimeout(() => { if (onScreen()) player.play(player.finished ? 0 : player.idx); }, 450); };
-  card.deactivate = () => player.stop();
+  // Counts arriving and leaving: whatever was planned before the last of them is off. (The card's 'active' class can't
+  // tell: it stays on while you are on another page.)
+  let visit = 0;
+  let head = null; // the headword being said
+  card.activate = () => { const mine = ++visit; if (app.state.settings.autoplay) setTimeout(() => { if (visit === mine) player.play(player.finished ? 0 : player.idx); }, 450); };
+  card.deactivate = () => { visit++; head?.cancel(); player.stop(); };
+  /** Arriving says the headword first (`say` speaks it), and runs the examples once it has finished. */
+  const sayFirst = (say) => {
+    const run = card.activate;
+    card.activate = () => {
+      const mine = ++visit;
+      head = say();
+      head.promise.then((r) => { if (r !== 'canceled' && visit === mine) run(); });
+    };
+  };
   card.togglePlay = () => player.toggle();
   card.currentLine = () => rows[player.idx]?.data;
   card.onKey = (e) => {
@@ -43,7 +55,7 @@ function examples(app, card, item, { gap = 600 } = {}) {
   };
   const extras = [railButton('replay', 'Replay', () => { card.signals.replays++; player.replay(); })];
   if (app.state.settings.speaking) extras.push(railButton('mic', 'Say it', () => { player.stop(); openSpeak(app, rows[player.idx]?.data, item); }));
-  return { box, player, extras };
+  return { box, player, extras, sayFirst };
 }
 
 export function grammarCard(app, spec) {
@@ -72,9 +84,8 @@ export function slangCard(app, spec) {
       h('h2.lesson-title', item.en),
       item.note ? h('p.explain', item.note) : null),
     ex.box);
-  const act = card.activate;
-  // say the headword first, then run the examples once it has finished
-  card.activate = () => { const t = termSpeech(item.termZh); if (!t) return act(); app.tts.speak(t, { code: 'w', rate: 0.85, voiceURI: app.state.settings.voiceURI }).promise.then((r) => { if (r !== 'canceled' && card.el.classList.contains('active')) act(); }); };
+  const t = termSpeech(item.termZh);
+  if (t) ex.sayFirst(() => app.tts.speak(t, { code: 'w', rate: 0.85, voiceURI: app.state.settings.voiceURI }));
   standardRail(app, card, ex.extras);
   return card;
 }
@@ -91,8 +102,7 @@ export function hanziCard(app, spec) {
     parts,
     h('p.hz-story', item.story),
     ex.box);
-  const act = card.activate;
-  card.activate = () => { app.tts.speak(item.char, { code: 'w', py: item.py, rate: 0.8, voiceURI: app.state.settings.voiceURI }).promise.then((r) => { if (r !== 'canceled' && card.el.classList.contains('active')) act(); }); };
+  ex.sayFirst(() => app.tts.speak(item.char, { code: 'w', py: item.py, rate: 0.8, voiceURI: app.state.settings.voiceURI }));
   card.expected = Math.max(card.expected, 9000);
   standardRail(app, card, ex.extras);
   return card;

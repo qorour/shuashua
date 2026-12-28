@@ -1,10 +1,12 @@
 // Shared card chrome: background, top chips, right-hand action rail, "more" menu.
 import { h, icon, sheet, toast } from '../ui.js';
-import { TOPICS } from '../content.js';
+import { TOPICS, byId } from '../content.js';
 import { renderLine, renderEnglish, pinyinText } from '../render.js';
 import { lineCode } from '../voices.js';
 import { photoLayer, motionLayer, credit } from '../images.js';
 import { watchUrl } from '../youtube.js';
+import { hasSubs } from '../subs.js';
+import { openTranscript } from '../transcript.js';
 
 export const TOPIC_COLORS = {
   food: ['#ff7a45', '#ffb36b'], travel: ['#1fa2ff', '#12d8fa'], gaming: ['#7f00ff', '#e100ff'], music: ['#fc466b', '#3f5efb'],
@@ -62,12 +64,24 @@ export function shell(app, spec, { label, topics, emoji, level, photo, motion } 
   const card = {
     el, spec, body, rail,
     expected: 8000,
-    signals: { liked: false, saved: false, notInterested: false, lookups: 0, replays: 0, completed: false },
+    signals: { liked: false, saved: false, unliked: false, unsaved: false, lookups: 0, replays: 0, completed: false }, // what learn() in js/taste.js reads
     looked: new Set(),
     motion: motionCtl,
     activate() {}, deactivate() {}, destroy() {}, onKey() { return false; }, togglePlay() {},
   };
   return { el, body, rail, top, card };
+}
+
+/**
+ * Runs `run` a moment (ms) after the card arrives, unless you have left by then. Call it after the card's own activate
+ * and deactivate are set: it builds on them. card.here says whether you are on the card now. (The card's 'active' class
+ * can't tell: it stays on while you are on another page.)
+ */
+export function onArrival(card, wait, run) {
+  const { activate, deactivate } = card;
+  let timer;
+  card.activate = () => { card.here = true; activate(); clearTimeout(timer); timer = setTimeout(run, typeof wait === 'function' ? wait() : wait); };
+  card.deactivate = () => { card.here = false; clearTimeout(timer); deactivate(); };
 }
 
 export function railButton(name, label, onClick, cls = '') {
@@ -100,34 +114,40 @@ export function afterSheetCloses(fn, { wait = 1000 } = {}) {
 
 /** Like + save + extras + more. */
 export function standardRail(app, card, extras = []) {
-  const id = card.spec.item?.id || card.spec.video?.id;
+  const { spec } = card;
+  const id = spec.item?.id || spec.video?.id;
   const st = app.state;
-  const like = railButton('heart', 'Like', (b) => setLike(!card.signals.liked));
-  like.setAttribute('aria-pressed', 'false');
-  const setLike = (v, at) => {
-    card.signals.liked = v;
-    like.classList.toggle('on', v);
-    like.setAttribute('aria-pressed', String(v));
-    if (v) burst(card.el, at);
+  // The heart and the bookmark show how things stand, also from last time. The signals only say what you tapped on this
+  // card: flicking past a video you liked last week is no new like, and a like can be taken back.
+  const liked = () => card.signals.liked || (!card.signals.unliked && Boolean(st.history[id]?.liked));
+  const saved = () => st.saved.includes(id);
+  const like = railButton('heart', 'Like', () => setLike(!liked()));
+  const setLike = (on, at) => {
+    card.signals.liked = on;
+    card.signals.unliked = !on && Boolean(st.history[id]?.liked);
+    card.drawRail();
+    if (on) burst(card.el, at);
   };
   card.like = (at) => setLike(true, at); // double-tap: the heart pops where you tapped
-  const save = railButton('bookmark', 'Save', (b) => {
-    card.signals.saved = !card.signals.saved;
-    b.classList.toggle('on', card.signals.saved);
-    b.setAttribute('aria-pressed', String(card.signals.saved));
-    if (id) {
-      st.saved = st.saved.filter((x) => x !== id);
-      if (card.signals.saved) st.saved.unshift(id);
-      app.store.saveSoon();
-      toast(card.signals.saved ? 'Saved to your library' : 'Removed from library');
-    }
-  });
-  save.setAttribute('aria-pressed', 'false');
-  if (id && st.saved.includes(id)) { card.signals.saved = true; save.classList.add('on'); save.setAttribute('aria-pressed', 'true'); }
-  if (id && st.history[id]?.liked) { card.signals.liked = true; like.classList.add('on'); like.setAttribute('aria-pressed', 'true'); }
+  const save = canSave(spec) ? railButton('bookmark', 'Save', () => {
+    const on = !saved();
+    card.signals.saved = on;
+    card.signals.unsaved = !on;
+    st.saved = st.saved.filter((x) => x !== id);
+    if (on) st.saved.unshift(id);
+    app.store.saveSoon();
+    card.drawRail();
+    toast(on ? 'Saved. Find it again under Me' : 'Removed from your saved list');
+  }) : null;
+  const show = (b, on) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); };
+  card.drawRail = () => { show(like, liked()); if (save) show(save, saved()); };
+  card.drawRail();
   const more = railButton('more', 'More', () => moreMenu(app, card));
-  card.rail.append(like, save, ...extras, more);
+  card.rail.append(...[like, save, ...extras, more].filter(Boolean));
 }
+
+/** Only what the Me page can list and open again: a video, a lesson or a text of your own (not a quiz or a picture). */
+const canSave = (spec) => Boolean(spec.video || (spec.item && (byId.has(spec.item.id) || spec.item.custom)));
 
 function burst(el, at) {
   const b = h('div.heart-burst', { 'aria-hidden': 'true' }, '❤️');
@@ -146,13 +166,24 @@ export function moreMenu(app, card) {
   const lines = spec.item?.lines || [];
   const list = h('div.menu');
   const close = () => s.close();
+  if (spec.video && (spec.video.subs?.length || hasSubs(spec.video))) list.append(h('button.menu-item', { onclick: () => { close(); openTranscript(app, card); } }, '📜 All lines'));
   if (lines.length) list.append(h('button.menu-item', { onclick: () => { close(); transcript(app, spec.item); } }, '📜 Full transcript'));
   if (lines.length) list.append(h('button.menu-item', { onclick: async () => { close(); try { await navigator.clipboard.writeText(lines.map((l) => l.zh).join('\n')); toast('Chinese text copied'); } catch { toast('Copy blocked by the browser'); } } }, '📋 Copy Chinese text'));
   if (spec.video) list.append(h('a.menu-item', { href: watchUrl(spec.video), target: '_blank', rel: 'noopener', onclick: close }, spec.video.platform === 'ig' ? '↗️ Open on Instagram' : '↗️ Open on YouTube'));
+  // Less of a topic, or none of a channel: the feed learns it and moves on, and for a few seconds you can take it back.
+  const say = (verdict, text) => {
+    close();
+    const undo = app.feed.dismiss(card, verdict);
+    toast(text, 6000, { label: 'Undo', onClick: () => { undo(); toast('OK, that didn\'t count'); } });
+  };
   for (const t of topics.slice(0, 2)) {
-    list.append(h('button.menu-item', { onclick: () => { card.signals.notInterested = true; close(); toast(`Got it, less ${TOPICS[t]?.en || t}`); app.feed?.next(); } }, `🙈 Less ${TOPICS[t]?.emoji || ''} ${TOPICS[t]?.en || t}`));
+    const name = TOPICS[t]?.en || t;
+    list.append(h('button.menu-item', { onclick: () => say({ lessTopic: t }, `Got it, less ${name}`) }, `🙈 Less ${TOPICS[t]?.emoji || ''} ${name}`));
   }
-  if (spec.video) list.append(h('button.menu-item', { onclick: () => { app.state.profile.channelAffinity[spec.video.ch] = -1; card.signals.notInterested = true; app.store.saveSoon(); close(); toast('Channel muted'); app.feed?.next(); } }, `🔇 Fewer videos from ${spec.video.channel?.name || 'this channel'}`));
+  if (spec.video && spec.video.ch !== 'custom') {
+    const name = spec.video.channel?.name || 'this channel';
+    list.append(h('button.menu-item', { onclick: () => say({ muted: true }, `${name} is muted. Settings → Feed brings it back`) }, `🔇 Mute ${name}`));
+  }
   list.append(h('button.menu-item', { onclick: () => { close(); app.feed?.next(); } }, '⏭️ Skip'));
   const s = sheet(h('div', h('h3.sheet-title', 'Options'), list), { label: 'Card options' });
 }

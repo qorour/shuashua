@@ -39,6 +39,8 @@ const PERMANENT = /Video unavailable|private video|has been removed|members-only
 const LIMITED = /HTTP Error 429|Too Many Requests|try again later|rate-limited|rate limit/i;
 // ("Sign in to confirm your age" is an age-restricted video, not a bot check.)
 const BOT_CHECK = /confirm you.{0,8}re not a bot|not a bot|captcha challenge/i;
+// This PC has no internet (its name lookups fail): nobody's fault, and no reason to give up on a video.
+const NO_NET = /name resolution|getaddrinfo|Name or service not known|nodename nor servname|Network is unreachable|No route to host|Failed to resolve/i;
 
 /** Where yt-dlp's and the generator's complaints go (git-ignored): read this first when subtitles stall. */
 export const LOG_FILE = path.join(CACHE_DIR, 'subs.log');
@@ -76,6 +78,7 @@ export async function downloadAudio(id, { bin, dir, timeoutMs = 180000 }) {
     file: name ? path.join(dir, name) : null, log: out, code,
     limited: LIMITED.test(out),
     botCheck: BOT_CHECK.test(out),
+    offline: !name && NO_NET.test(out),
     gone: PERMANENT.test(out),
     skipped: /does not pass filter|is a live|larger than max-filesize/i.test(out),
   };
@@ -416,6 +419,29 @@ export class SubsStore {
     return n;
   }
 
+  /**
+   * The list of useful words per video (statsFor in tools/subs-lib.mjs) was worked out when its subtitles were made. When
+   * the rules for it have changed since, work it out again from the stored lines: no models, no network. The record and
+   * its index entry are written together (validate-content checks that they agree), and only where something changed.
+   * → how many videos changed (the caller saves the index).
+   */
+  async restat({ skip = () => false } = {}) {
+    if (this.readOnly) return 0;
+    let n = 0;
+    for (const id of Object.keys(this.index.videos)) {
+      const rec = skip(id) ? null : await this.read(id);
+      const e = this.index.videos[id];
+      if (!rec?.cues?.length || !e || typeof e !== 'object' || skip(id)) continue;
+      const stats = statsFor(rec.cues);
+      const same = (x) => Boolean(x) && ['n', 'lv', 'w'].every((k) => JSON.stringify(x[k]) === JSON.stringify(stats[k]));
+      if (same(rec.stats) && same(e)) continue;
+      Object.assign(e, stats);
+      if (!same(rec.stats)) await this.writeAtomic(path.join(this.dir, `${id}.json`), JSON.stringify({ ...rec, stats }));
+      n++;
+    }
+    return n;
+  }
+
   /** Delete one video's subtitles (only for a video that proved unusable: never because it left the library). */
   async remove(id) {
     delete this.index.videos[id];
@@ -565,7 +591,7 @@ export function candidates(lib, store, { limit = 60, skip = new Set(), ids = nul
 
 /**
  * Make subtitles for one video: download its audio, transcribe + translate, store the result.
- * → { status: 'ok', rec } | { status: 'none' (no speech, wrong language, junk: why says which) | 'gone' | 'limited' | 'bot' | 'failed', detail }
+ * → { status: 'ok', rec } | { status: 'none' (no speech, wrong language, junk: why says which) | 'gone' | 'limited' | 'bot' | 'offline' | 'failed', detail }
  * A download that stopped early (timeout, connection reset, 429 half-way) is a failure even if a file is there.
  */
 export async function makeSubtitles(v, { bin, gen, store, pinyinLib, lib, level = 3, onStep = () => {}, lookup = wordLookup() }) {
@@ -575,7 +601,7 @@ export async function makeSubtitles(v, { bin, gen, store, pinyinLib, lib, level 
     const dl = await downloadAudio(v.id, { bin, dir, timeoutMs: v.dur > 600 ? 420000 : 180000 });
     if (!dl.file || dl.code !== 0) {
       const said = dl.log.split('\n').filter((l) => /ERROR|HTTP Error|Sign in/i.test(l)).slice(-1)[0] || (dl.file ? `download stopped early (exit ${dl.code})` : 'no audio downloaded');
-      return { status: dl.limited ? 'limited' : dl.botCheck ? 'bot' : dl.gone || (dl.skipped && !dl.file) ? 'gone' : 'failed', detail: said, log: dl.log };
+      return { status: dl.limited ? 'limited' : dl.botCheck ? 'bot' : dl.offline ? 'offline' : dl.gone || (dl.skipped && !dl.file) ? 'gone' : 'failed', detail: said, log: dl.log };
     }
     // The channel's kind is only a hint (English / Mandarin channels): the generator checks what is really spoken.
     const kind = v.custom ? null : lib.kindOf(v);
@@ -600,7 +626,7 @@ export async function recordOutcome(store, v, r) {
   store.markNone(v.id, r.status === 'gone' ? 'gone' : r.why || 'no-speech');
 }
 
-export function run(cmd, argv, timeoutMs, extraEnv = {}) {
+export function run(cmd, argv, timeoutMs, extraEnv = {}, { cwd } = {}) {
   return new Promise((resolve) => {
     let out = '';
     let p;
@@ -608,7 +634,7 @@ export function run(cmd, argv, timeoutMs, extraEnv = {}) {
     const env = { ...process.env, ...extraEnv, ...(path.isAbsolute(cmd) ? { PATH: `${path.dirname(cmd)}${path.delimiter}${process.env.PATH || ''}` } : {}) };
     // Same process group as us on purpose, so the terminal's Ctrl+C still reaches yt-dlp. A grandchild that keeps
     // the pipes open after the command itself exited can't stall the subtitle loop: we finish shortly after 'exit'.
-    try { p = spawn(cmd, argv, { stdio: ['ignore', 'pipe', 'pipe'], env }); } catch (err) { resolve({ out: String(err), code: -1 }); return; }
+    try { p = spawn(cmd, argv, { stdio: ['ignore', 'pipe', 'pipe'], env, cwd }); } catch (err) { resolve({ out: String(err), code: -1 }); return; }
     let done = false;
     let late = null;
     const finish = (r) => { if (done) return; done = true; clearTimeout(timer); clearTimeout(late); resolve(r); };

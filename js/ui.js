@@ -12,7 +12,7 @@ export function h(sel, attrs, ...kids) {
     if (v == null || v === false) continue;
     if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
     else if (k === 'class') el.classList.add(...String(v).split(/\s+/).filter(Boolean));
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') for (const [name, x] of Object.entries(v)) { if (name.startsWith('--')) el.style.setProperty(name, x); else el.style[name] = x; }
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else if (k === 'html') el.innerHTML = v;
     else if (v === true) el.setAttribute(k, '');
@@ -36,7 +36,7 @@ const ICONS = {
   play: '<path d="M7 4l13 8-13 8z"/>',
   pause: '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>',
   replay: '<path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/>',
-  turtle: '<path d="M4 15c0-4 3.6-7 8-7s8 3 8 7H4zm16 0h1.5a1.5 1.5 0 0 0 0-3H20M6 15l-1 3m4-3-.5 3m6.5-3 .5 3m3.5-3 1 3"/>',
+  turtle: '<path d="M4 14a7 7 0 0 1 13.6-2.3A3 3 0 1 1 21 16h-2.2l.9 2.6h-2.6l-.9-2.6H8.8l-.9 2.6H5.3l.9-2.6H3v-2z"/>',
   mic: '<path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1A7 7 0 0 0 19 12z"/>',
   more: '<circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>',
   sound: '<path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1A9 9 0 0 0 14 3.2z"/>',
@@ -44,7 +44,7 @@ const ICONS = {
   home: '<path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/>',
   cards: '<path d="M7 3h12a2 2 0 0 1 2 2v12h-2V5H7zM3 7h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/>',
   plus: '<path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/>',
-  book: '<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A1.5 1.5 0 0 0 5 20.5 1.5 1.5 0 0 0 6.5 22H20v-2h0M4 4.5v16"/>',
+  book: '<path fill-rule="evenodd" d="M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm1 2v8l2.5-1.5L12 12V4z"/>',
   user: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5z"/>',
   chart: '<path d="M4 20h16v-2H4zm2-4h3V9H6zm5 0h3V4h-3zm5 0h3v-5h-3z"/>',
   gear: '<path d="M19.4 13a7.4 7.4 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.4 7.4 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.3-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 16.5 12 3.5 3.5 0 0 1 13 15.5z"/>',
@@ -66,32 +66,46 @@ export function icon(name, cls = '') {
 }
 
 let toastTimer;
-export function toast(msg, ms = 2200) {
+/** A short message. `action` = { label, onClick }: a button in it (Undo, Retry …); give those at least 4 seconds. */
+export function toast(msg, ms = 2200, action = null) {
   let el = document.querySelector('.toast');
   if (!el) { el = h('div.toast', { role: 'status', 'aria-live': 'polite' }); document.body.append(el); }
-  el.textContent = msg;
+  const hide = () => { clearTimeout(toastTimer); el.classList.remove('show'); };
+  el.replaceChildren(h('span', msg), ...(action ? [h('button.toast-btn', { type: 'button', onclick: (e) => { e.stopPropagation(); hide(); action.onClick(); } }, action.label)] : []));
+  el.classList.toggle('has-action', Boolean(action));
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+  toastTimer = setTimeout(hide, action ? Math.max(ms, 4000) : ms);
 }
 
-/** Bottom sheet on phones, centered panel on desktop. Returns { el, close }. */
-export function sheet(content, { onClose, label = 'Details', wide = false } = {}) {
-  closeSheets();
+// ── sheets ──────────────────────────────────────────────────────────────────
+// Bottom sheet on phones, centered panel on desktop. Opening one closes the one that was open, except a sheet that
+// stays (a list of lines): it waits, hidden, under the word sheet you opened from it, and is back when that closes.
+const open = []; // the sheets there are now, the one on top last
+
+/** Returns { el, close }. `stay`: keep this sheet underneath the next one instead of closing it. */
+export function sheet(content, { onClose, label = 'Details', wide = false, stay = false } = {}) {
+  let prevFocus = document.activeElement;
+  const below = open.at(-1);
+  if (below?.stay) below.back.classList.add('under');
+  else if (below) { prevFocus = below.prevFocus; below.close({ replaced: true }); }
   const panel = h('div.sheet-panel', { role: 'dialog', 'aria-modal': 'true', 'aria-label': label, class: wide ? 'wide' : '' },
     h('div.sheet-grip', { 'aria-hidden': 'true' }),
-    h('button.sheet-x', { 'aria-label': 'Close', onclick: () => close() }, icon('close')),
+    h('div.sheet-top', h('button.sheet-x', { 'aria-label': 'Close', onclick: () => close() }, icon('close'))),
     content);
   const back = h('div.sheet-back', { onclick: (e) => { if (e.target === back) close(); } }, panel);
+  const me = { back, close, stay, prevFocus };
+  open.push(me);
   document.body.append(back);
+  pushBack();
   requestAnimationFrame(() => back.classList.add('open'));
-  const prevFocus = document.activeElement;
-  setTimeout(() => panel.querySelector('button:not(.sheet-x), input, [tabindex="0"]')?.focus?.({ preventScroll: true }), 50);
+  setTimeout(() => { if (open.at(-1) === me) panel.querySelector('button:not(.sheet-x), input, [tabindex="0"]')?.focus?.({ preventScroll: true }); }, 50);
   const onKey = (e) => {
+    if (open.at(-1) !== me) return;
     if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
     // Keep Tab inside the sheet while it's open.
     if (e.key === 'Tab') {
-      const f = [...panel.querySelectorAll('button, a[href], input, select, textarea, [tabindex="0"]')].filter((x) => !x.disabled && x.offsetParent !== null);
+      const f = [...panel.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex="0"]')].filter((x) => !x.disabled && x.offsetParent !== null);
       if (!f.length) return;
       const i = f.indexOf(document.activeElement);
       if (e.shiftKey && i <= 0) { e.preventDefault(); f.at(-1).focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
@@ -103,22 +117,59 @@ export function sheet(content, { onClose, label = 'Details', wide = false } = {}
   panel.addEventListener('touchstart', (e) => { if (panel.scrollTop <= 0) y0 = e.touches[0].clientY; }, { passive: true });
   panel.addEventListener('touchmove', (e) => { if (y0 != null) { const dy = e.touches[0].clientY - y0; if (dy > 0) panel.style.transform = `translateY(${dy}px)`; } }, { passive: true });
   panel.addEventListener('touchend', (e) => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; panel.style.transform = ''; if (dy > 90) close(); });
-  let closed = false;
-  function close() {
-    if (closed) return;
-    closed = true;
+  /** `replaced`: another sheet takes its place, so what's underneath stays hidden and focus stays where it is. */
+  function close({ replaced = false } = {}) {
+    const at = open.indexOf(me);
+    if (at < 0) return;
+    open.splice(at, 1);
     document.removeEventListener('keydown', onKey, true);
     back.classList.remove('open');
     setTimeout(() => back.remove(), 220);
-    prevFocus?.focus?.({ preventScroll: true });
+    if (!replaced) {
+      open.at(-1)?.back.classList.remove('under');
+      prevFocus?.focus?.({ preventScroll: true });
+      setTimeout(dropBack);
+    }
     onClose?.();
   }
-  back._close = close;
   return { el: panel, close };
 }
 
 export function closeSheets() {
-  document.querySelectorAll('.sheet-back').forEach((b) => b._close?.());
+  while (open.length) open.at(-1).close();
+}
+
+/** The sheet this element is in stays open under the next one (a word tapped in a transcript). */
+export function keepSheetOf(el) {
+  const s = open.find((x) => x.back === el.closest('.sheet-back'));
+  if (s) s.stay = true;
+}
+
+// The phone's Back button closes a sheet instead of leaving the page: an open sheet has its own entry in the history
+// (state { sheet: how many are open }, same address). Closing it any other way takes that entry off again.
+let backWatched = false;
+let ownBackAt = 0; // we went back ourselves just now, to take an entry off
+const sheetEntry = () => Number(history.state?.sheet) || 0;
+
+/** Turn that on (js/main.js, once, at the start). */
+export function watchBack() {
+  backWatched = true;
+  if (sheetEntry()) history.replaceState(null, ''); // reloaded with a sheet open: it isn't any more
+  window.addEventListener('popstate', () => {
+    const own = Date.now() - ownBackAt < 1000;
+    ownBackAt = 0;
+    if (own) { pushBack(); return; } // (a sheet may have opened in the meantime)
+    while (open.length > sheetEntry()) open.at(-1).close();
+    dropBack(); // Back from a page a sheet's link led to: its entry is still there, skip it
+  });
+}
+function pushBack() {
+  if (backWatched && sheetEntry() < open.length) history.pushState({ sheet: open.length }, '');
+}
+function dropBack() {
+  const extra = backWatched ? sheetEntry() - open.length : 0;
+  // A link in the sheet that already moved on has an entry without `sheet`: nothing to take off then.
+  if (extra > 0) { ownBackAt = Date.now(); history.go(-extra); }
 }
 
 export const clampNum = (x, a, b) => Math.max(a, Math.min(b, x));

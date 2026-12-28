@@ -7,6 +7,7 @@
 //   FAKE_TRYLATER=1       YouTube's newer wording: "Video unavailable. This content isn't available, try again later"
 //   FAKE_CAPTCHA=1        "YouTube is requiring a captcha challenge"
 //   FAKE_AGE=id           "Sign in to confirm your age" (age-restricted: permanent, not a bot check)
+//   FAKE_OFFLINE=1        this PC has no internet: the name lookup fails
 //   FAKE_PARTIAL=1        the audio file is written, then the download dies half-way (exit 1)
 //   FAKE_PARTIAL_429=1    …with a 429 half-way
 //   FAKE_BROKEN=1         yt-dlp itself is broken: fails every time with an unfamiliar error
@@ -30,6 +31,7 @@ if (hit('FAKE_CAPTCHA')) { console.error(`ERROR: [youtube] ${id}: YouTube is req
 if (hit('FAKE_AGE')) { console.error(`ERROR: [youtube] ${id}: Sign in to confirm your age. This video may be inappropriate for some users.`); process.exit(1); }
 if (hit('FAKE_GONE')) { console.error(`ERROR: [youtube] ${id}: Video unavailable. This video is private`); process.exit(1); }
 if (hit('FAKE_BROKEN')) { console.error(`ERROR: [youtube] ${id}: Unable to extract player response; please report this issue`); process.exit(1); }
+if (hit('FAKE_OFFLINE')) { console.error(`ERROR: [youtube] ${id}: Unable to download API page: HTTPSConnection(host='www.youtube.com', port=443): Failed to resolve 'www.youtube.com' ([Errno -3] Temporary failure in name resolution) (caused by TransportError())`); process.exit(1); }
 const out = tpl.replace('%(id)s', id).replace('%(ext)s', 'webm');
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, 'FAKE AUDIO');

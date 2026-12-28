@@ -2,6 +2,8 @@
 // asks the dev server, which has the same Microsoft neural voice as the lesson recordings say it (edge-tts) and
 // keeps the file: audio/x/<id>.mp3, listed in data/audio-more.json (same format as data/audio.json). They go to
 // GitHub with your subtitles (tools/publish.mjs), so the site on your phone has them too.
+// The repo is public, so only single words and text that ships with the app anyway go that way. Anything else may be
+// yours (a message you pasted, your own subtitles): it is kept in .cache/say, which only this server reads.
 // edge-tts is an online service: with no connection the app falls back to a natural device voice, or says there's
 // no recording yet: never a robotic one.
 import { spawn } from 'node:child_process';
@@ -10,13 +12,15 @@ import { existsSync } from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { VOICES, audioKey } from '../js/voices.js';
+import { VOICES, audioKey, termSpeech } from '../js/voices.js';
+import { wordLookup } from './build-dict.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 /** .venv/bin/edge-tts (Mac, Linux) or .venv\Scripts\edge-tts.exe (Windows). */
 export const EDGE_TTS = process.platform === 'win32' ? path.join(ROOT, '.venv', 'Scripts', 'edge-tts.exe') : path.join(ROOT, '.venv', 'bin', 'edge-tts');
 export const SAY_DIR = path.join(ROOT, 'audio', 'x');
 export const SAY_INDEX = path.join(ROOT, 'data', 'audio-more.json');
+export const LOCAL_DIR = path.join(ROOT, '.cache', 'say'); // recordings of your own text, and their list (index.json)
 export const MAX_CHARS = 60;
 const HAN = /[〇㐀-䶿一-鿿豈-﫿]/;
 const RETRY_AFTER_FAIL_MS = 60e3; // offline: don't make every tap wait for the same failure
@@ -31,37 +35,82 @@ export function cleanSayText(text) {
 /** The file name tools/tts_render.py gives the same voice + text, so `npm run audio` and this never record it twice. */
 export const fileId = (cfg, text) => crypto.createHash('sha1').update(`${cfg.voice}|${cfg.rate || ''}|${cfg.pitch || ''}|${text}`, 'utf8').digest('hex').slice(0, 12);
 
+/** Every piece of text that comes with the app: lesson lines and titles, terms, words and measure-word phrases. */
+async function shippedText() {
+  const C = await import('../js/content.js');
+  const out = new Set([...C.vocabulary().keys(), ...C.glossary.keys()]);
+  for (const it of C.items) {
+    for (const t of [it.titleZh, it.termZh, termSpeech(it.termZh), it.char]) if (t) out.add(t);
+    for (const l of it.lines) { out.add(l.zh); for (const t of l.tokens) if (t.t === 'w') out.add(t.zh); }
+  }
+  for (const n of C.measureNouns()) { out.add(n.zh); for (const m of n.ok) out.add(C.measurePhrase(m, n).zh); }
+  return new Set([...out].map(cleanSayText).filter(Boolean));
+}
+
 /**
- * cmd: the edge-tts command ([exe] or [node, fake.mjs] in tests). onNew(key) runs after each new recording.
- * → { enabled, dir, indexFile, status(), say(text, code) → { ok, f } | { ok: false, status, detail } }
+ * cmd: the edge-tts command ([exe] or [node, fake.mjs] in tests). onNew(key) runs after each new recording to send.
+ * → { enabled, dir, indexFile, localDir, status(), say(text, code) → { ok, f } | { ok: false, status, detail } }
+ *   f is 'x/<id>' wherever the file is kept: in `dir`, or (your own text) in `localDir`.
  */
-export async function createSay({ cmd = [EDGE_TTS], enabled = existsSync(cmd[0]), dir = SAY_DIR, indexFile = SAY_INDEX, timeoutMs = 25000, onNew = () => {}, log = () => {} } = {}) {
-  let index = { v: 1, items: {} };
-  try {
-    const saved = JSON.parse(await fs.readFile(indexFile, 'utf8'));
-    if (saved?.items && typeof saved.items === 'object') index = { v: 1, items: saved.items };
-  } catch { /* none yet */ }
+export async function createSay({
+  cmd = [EDGE_TTS], enabled = existsSync(cmd[0]), dir = SAY_DIR, indexFile = SAY_INDEX, timeoutMs = 25000, onNew = () => {}, log = () => {},
+  localDir = indexFile === SAY_INDEX ? LOCAL_DIR : path.join(path.dirname(indexFile), '.say'), // (tests: beside their own list)
+} = {}) {
+  const readIndex = async (file) => {
+    try {
+      const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+      if (saved?.items && typeof saved.items === 'object') return { v: 1, items: saved.items };
+    } catch { /* none yet */ }
+    return { v: 1, items: {} };
+  };
+  // What goes to GitHub, and what stays on this PC.
+  const shared = { dir, indexFile, index: await readIndex(indexFile) };
+  const kept = { dir: localDir, indexFile: path.join(localDir, 'index.json'), index: await readIndex(path.join(localDir, 'index.json')) };
+  let shipped = null;
+  const isShipped = async (t) => {
+    shipped ||= await shippedText().catch((err) => { log(`couldn't read the lessons (${err.message}): new recordings stay on this PC`); return null; });
+    return Boolean(shipped?.has(t));
+  };
+  /** May a recording of this go to GitHub? Text that ships with the app, or one word a dictionary knows (so no names). */
+  const publishable = async (t, code) => (await isShipped(t)) || (code === 'w' && Boolean(wordLookup()?.(t).length));
   const inflight = new Map(); // key → Promise
   let queue = Promise.resolve(); // one edge-tts at a time: it's quick, and the service dislikes bursts
   let saving = Promise.resolve();
   let failedAt = 0;
   let lastError = null;
 
-  const save = () => {
+  const save = ({ indexFile: file, index }) => {
     saving = saving.then(async () => {
-      const tmp = `${indexFile}.tmp`;
+      const tmp = `${file}.tmp`;
+      await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.writeFile(tmp, `${JSON.stringify(index)}\n`);
-      await fs.rename(tmp, indexFile);
-    }).catch((err) => log(`couldn't save ${path.basename(indexFile)}: ${err.message}`));
+      await fs.rename(tmp, file);
+    }).catch((err) => log(`couldn't save ${path.basename(file)}: ${err.message}`));
     return saving;
   };
+  const mp3 = (where, f) => path.join(where.dir, `${String(f).replace(/^x\//, '')}.mp3`);
 
-  function render(text, cfg) {
+  // Lines recorded before the two were kept apart: take them out of what goes to GitHub. (Words stay: they are single
+  // words, and without the full dictionary this couldn't tell one from a name.)
+  for (const [key, e] of Object.entries(shared.index.items)) {
+    const [code, ...rest] = key.split('|');
+    if (code === 'w' || await isShipped(rest.join('|'))) continue;
+    try {
+      await fs.mkdir(localDir, { recursive: true });
+      if (existsSync(mp3(shared, e.f))) { await fs.copyFile(mp3(shared, e.f), mp3(kept, e.f)); await fs.rm(mp3(shared, e.f)); }
+      kept.index.items[key] = e;
+      delete shared.index.items[key];
+      await save(kept);
+      await save(shared);
+    } catch (err) { log(`couldn't move a recording of your own text out of ${path.basename(dir)}: ${err.message}`); }
+  }
+
+  function render(text, cfg, into) {
     const id = fileId(cfg, text);
-    const out = path.join(dir, `${id}.mp3`);
+    const out = path.join(into, `${id}.mp3`);
     if (existsSync(out)) return Promise.resolve(id);
     const part = `${out}.part`;
-    return fs.mkdir(dir, { recursive: true }).then(() => new Promise((resolve, reject) => {
+    return fs.mkdir(into, { recursive: true }).then(() => new Promise((resolve, reject) => {
       // --opt=value: a text or rate that starts with "-" can't be mistaken for an option.
       const args = [...cmd.slice(1), `--voice=${cfg.voice}`, `--rate=${cfg.rate || '+0%'}`, `--pitch=${cfg.pitch || '+0Hz'}`, `--text=${text}`, `--write-media=${part}`];
       const child = spawn(cmd[0], args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
@@ -87,15 +136,16 @@ export async function createSay({ cmd = [EDGE_TTS], enabled = existsSync(cmd[0])
     const cfg = Object.prototype.hasOwnProperty.call(VOICES, code) ? VOICES[code] : null;
     if (!cfg) return { ok: false, status: 400, detail: 'unknown voice code' };
     const key = audioKey(code, t);
-    const have = index.items[key];
-    if (have?.f && existsSync(path.join(dir, `${String(have.f).replace(/^x\//, '')}.mp3`))) return { ok: true, f: have.f };
+    const where = (await publishable(t, code)) ? shared : kept;
+    const have = where.index.items[key];
+    if (have?.f && existsSync(mp3(where, have.f))) return { ok: true, f: have.f };
     if (inflight.has(key)) return inflight.get(key);
     if (Date.now() - failedAt < RETRY_AFTER_FAIL_MS) return { ok: false, status: 503, detail: `recording isn't working right now (${lastError})` };
-    const job = queue.then(() => render(t, cfg)).then(async (id) => {
-      index.items[key] = { f: `x/${id}` };
-      await save();
+    const job = queue.then(() => render(t, cfg, where.dir)).then(async (id) => {
+      where.index.items[key] = { f: `x/${id}` };
+      await save(where);
       failedAt = 0;
-      onNew(key);
+      if (where === shared) onNew(key); // (something to send)
       return { ok: true, f: `x/${id}` };
     }, (err) => {
       failedAt = Date.now();
@@ -112,7 +162,8 @@ export async function createSay({ cmd = [EDGE_TTS], enabled = existsSync(cmd[0])
     enabled,
     dir,
     indexFile,
+    localDir,
     say,
-    status: () => ({ enabled, made: Object.keys(index.items).length, ...(Date.now() - failedAt < RETRY_AFTER_FAIL_MS ? { failing: lastError } : {}) }),
+    status: () => ({ enabled, made: Object.keys(shared.index.items).length + Object.keys(kept.index.items).length, ...(Date.now() - failedAt < RETRY_AFTER_FAIL_MS ? { failing: lastError } : {}) }),
   };
 }

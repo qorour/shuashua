@@ -214,7 +214,7 @@ test('feed: when no video can be shown, the supply card comes early and drills n
   }
 });
 
-test('feed: few subtitled videos: new ones first, re-runs only every few cards, "more videos on the way" early', () => {
+test('feed: few subtitled videos: new ones first, then favourites with something else in between, "more videos on the way" early', () => {
   R.setRandom(mulberry32(8));
   const specs = [];
   const r = simulate({ cards: 200, subtitled: 7, specs, rand: mulberry32(4), sessionEvery: 40, gapHours: 3 });
@@ -232,25 +232,30 @@ test('feed: few subtitled videos: new ones first, re-runs only every few cards, 
     // …the supply card is one of the first cards…
     const supply = ses.findIndex((s) => s.type === 'supply');
     assert.ok(supply >= 1 && supply <= 3, `supply at ${supply}`);
-    // …re-runs come at most every 4 cards, never repeat inside a session, and drills never come back to back.
+    // …re-runs never come two in a row nor twice in a session, they say so, and drills never come back to back.
     const reruns = ses.map((s, i) => (s.rerun ? i : -1)).filter((i) => i >= 0);
     assert.ok(reruns.length >= 3, `re-runs: ${reruns}`);
-    reruns.forEach((x, i) => { if (i) assert.ok(x - reruns[i - 1] >= 4, `re-runs at ${reruns}`); });
+    reruns.forEach((x, i) => { if (i) assert.ok(x - reruns[i - 1] >= 2, `re-runs at ${reruns}`); });
+    assert.ok(ses.every((s) => s.type !== 'video' || s.rerun));
     const ids = ses.filter((s) => s.type === 'video').map((s) => s.id);
     assert.equal(new Set(ids).size, ids.length);
     ses.forEach((s, i) => { if (i) assert.ok(!(INTERACTIVE.has(s.type) && INTERACTIVE.has(ses[i - 1].type)), `back-to-back drills at ${i}`); });
   }
   assert.ok(r.types.video >= 21);
+  // One that was flicked away the first time is not among them.
+  const skipped = Object.entries(r.st.history).filter(([id, h]) => id.startsWith('yt:') && h.n === 1 && h.e <= -0.3).map(([id]) => id);
+  assert.ok(skipped.length >= 1 && skipped.every((id) => specs.filter((s) => s.id === id).length === 1), skipped.join(' '));
 });
 
-test('feed: after a few days the videos are new again, and re-runs add no extra "passes"', () => {
+test('feed: after a few days the videos you watched may come again (marked), and re-runs add no extra "passes"', () => {
   R.setRandom(mulberry32(12));
   const specs = [];
   simulate({ cards: 80, subtitled: 7, specs, rand: mulberry32(6), sessionEvery: 40, gapHours: 100 }); // 4+ days apart
   R.setRandom(Math.random);
   const second = specs.filter((s) => s.session === 1);
-  assert.equal(second.filter((s) => s.type === 'video' && !s.rerun).length, 7);
-  assert.ok(!second.some((s) => s.rerun));
+  assert.equal(second[0].type, 'video', 'rested ones can open a visit');
+  assert.ok(second.filter((s) => s.type === 'video').length >= 2);
+  assert.ok(second.every((s) => s.type !== 'video' || s.rerun), 'never as if they were new');
   // The word model: a word in a video you watched yesterday gets a sighting, but no new "I read it without help" pass.
   const st = defaultState();
   K.expose(st, ['火锅'], new Set(), 1000, { rewatch: true });
@@ -419,7 +424,7 @@ test('refreshUpcoming: a follow-up quiz planned ahead is not lost when the cards
   const queued = R.noteFollowUp(st, ses, seen.spec, seen, { dwell: 20000, expected: 20000, completed: true });
   assert.ok(queued, 'a follow-up was queued');
   const lastBefore = ses.lastFollowUp;
-  for (let i = 0; i < 12 && !feed.cards.some((c) => c.spec.key.startsWith('followup:')); i++) plan.call(feed, 1);
+  for (let i = 0; i < 80 && !feed.cards.some((c) => c.spec.key.startsWith('followup:')); i++) plan.call(feed, 1);
   const fuCard = feed.cards.find((c) => c.spec.key.startsWith('followup:'));
   assert.ok(fuCard && feed.cards.indexOf(fuCard) >= 2, 'the quiz was planned ahead of you');
   assert.equal(ses.followUp, null, 'planning it used the queue up');
@@ -430,7 +435,7 @@ test('refreshUpcoming: a follow-up quiz planned ahead is not lost when the cards
   assert.equal(ses.lastFollowUp, lastBefore);
   // Planning the cards again brings it back.
   feed.fill = plan;
-  for (let i = 0; i < 12 && !feed.cards.some((c) => c.spec.key.startsWith('followup:')); i++) plan.call(feed, 1);
+  for (let i = 0; i < 80 && !feed.cards.some((c) => c.spec.key.startsWith('followup:')); i++) plan.call(feed, 1);
   assert.ok(feed.cards.some((c) => c.spec.key.startsWith('followup:') && c.spec.word === queued.word));
   // Nothing was lost the other way round either: with no quiz among the cards taken back, nothing is queued.
   const ses2 = R.newSession();
@@ -714,5 +719,75 @@ test('a leftover YouTube-caption flag no longer keeps an English video off the w
   const v = video('x', { channel: { name: 'E', kind: 'english' }, subInfo: undefined });
   assert.ok(Number.isFinite(R.scoreVideo(st, v, R.newSession()).score));
   assert.deepEqual(R.wishList(st, [v], 5), ['x']);
+  R.setRandom(Math.random);
+});
+
+// ── an app that stays open ──────────────────────────────────────────────────
+
+test('an app left open for days gets its videos back, and never the same one twice in a visit', () => {
+  R.setRandom(mulberry32(51));
+  const specs = [];
+  const watches = (spec) => ({ dwell: 20000, expected: 20000, completed: Boolean(spec.video) });
+  simulate({ cards: 7 * 40, sessionEvery: 20, visitsPerDay: 2, keptOpen: true, subtitled: 87, react: watches, specs, rand: mulberry32(52), now: Date.parse('2026-12-01T09:00:00Z') });
+  R.setRandom(Math.random);
+  const videos = specs.filter((s) => s.type === 'video');
+  for (let day = 0; day < 7; day++) {
+    const n = videos.filter((s) => Math.floor(s.session / 2) === day).length;
+    assert.ok(n >= 20, `${n} videos on day ${day + 1}`);
+  }
+  for (let visit = 0; visit < 14; visit++) {
+    const ids = videos.filter((s) => s.session === visit).map((s) => s.id);
+    assert.equal(new Set(ids).size, ids.length, `a video twice in visit ${visit + 1}`);
+  }
+  const seen = new Set();
+  for (const s of videos) { if (seen.has(s.id)) assert.ok(s.rerun, `${s.id} came again without saying so`); seen.add(s.id); }
+});
+
+test('a video lined up is not planned again until it has been on screen, a re-run too; then the rest times decide', () => {
+  R.setRandom(mulberry32(53));
+  const st = defaultState();
+  const now = Date.parse('2026-12-01T09:00:00Z');
+  const vids = Array.from({ length: 30 }, (_, i) => video(`r${i}`));
+  for (const v of vids) st.history[v.id] = { n: 1, last: now - 5 * DAY, dwell: 20000, e: 0.45 }; // all seen, all rested
+  const ses = R.newSession(now);
+  const plan = (at) => Array.from({ length: 60 }, () => R.nextCard(st, ses, { videos: vids, now: at })).filter((s) => s.video);
+  const lined = plan(now);
+  assert.equal(lined.length, 30);
+  assert.equal(new Set(lined.map((s) => s.video.id)).size, 30, 'planned ahead, none twice');
+  lined.forEach((s, i) => R.markShown(st, s, now + i * 1000));
+  assert.equal(plan(now + HOUR).length, 0, 'just seen: they rest');
+  const later = plan(now + 4 * DAY);
+  assert.equal(later.length, 30, 'days later, in the same session, they are back');
+  assert.ok(later.every((s) => s.rerun));
+  R.setRandom(Math.random);
+});
+
+test('cards taken back by a settings change leave their videos free, and the ones kept stay lined up', () => {
+  R.setRandom(mulberry32(54));
+  const st = defaultState();
+  const v = video('again');
+  const ses = R.newSession();
+  ses.lastSupply = 1e6; // (no "more videos on the way" card in the way: one video is very few)
+  const feed = fakeFeed(st, ses, [v]);
+  const free = (at) => R.videoPool(st, ses, [v], at).pool.length === 1;
+  const T0 = Date.now() - 5 * DAY;
+  assert.equal(R.nextCard(st, ses, { videos: [v], now: T0 }).video, v); // planned and watched five days ago, in this session
+  R.markShown(st, { type: 'video', video: v }, T0);
+  st.history[v.id].e = 0.45;
+  const fill = feed.fill;
+  feed.cards = [{ spec: { type: 'clip', key: 'c' }, shownAt: T0, el: { remove() {} }, destroy() {} }, { spec: { type: 'clip', key: 'd' }, el: { remove() {} }, destroy() {} }];
+  fill.call(feed, 1); // the re-run is lined up again…
+  assert.equal(feed.cards[2].spec.video, v);
+  assert.equal(free(Date.now()), false);
+  feed.fill = () => {};
+  feed.refreshUpcoming(); // …and taken back
+  assert.equal(feed.cards.length, 2);
+  assert.equal(free(Date.now()), true, 'not held for the rest of the session');
+  // A card that stays stays lined up, also one planned after the cards taken back (a swapped-out video's stand-in).
+  const other = video('other');
+  const spec = R.nextCard(st, ses, { videos: [other] });
+  feed.cards = [feed.cards[0], { spec, sessionBefore: R.newSession(), el: { remove() {} }, destroy() {} }, { spec: { type: 'clip', key: 'e' }, sessionBefore: R.newSession(), el: { remove() {} }, destroy() {} }];
+  feed.refreshUpcoming();
+  assert.equal(R.videoPool(st, ses, [other], Date.now()).pool.length, 0);
   R.setRandom(Math.random);
 });

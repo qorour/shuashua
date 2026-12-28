@@ -30,12 +30,15 @@ export function renderOnboarding(app, root, done) {
   root.replaceChildren(shell);
 
   const steps = [welcome, levelStep, placementStep, interestStep, displayStep];
-  // Each step: its heading gets focus (so screen readers read the new step) and "Step 2 of 5" is said.
+  // Each step: it starts at the top, its heading gets focus (so screen readers read the new step) and "Step 2 of 5" is said.
+  const atTop = () => {
+    root.scrollTop = 0;
+    setTimeout(() => { const t = shell.querySelector('h1, h2'); if (t) { t.tabIndex = -1; t.focus({ preventScroll: true }); } }, 30);
+  };
   const go = (n) => {
     step = n;
     shell.replaceChildren(dots(), steps[step]());
-    shell.scrollTop = 0;
-    if (n > 0) setTimeout(() => { const t = shell.querySelector('h1, h2'); if (t) { t.tabIndex = -1; t.focus({ preventScroll: true }); } }, 30);
+    if (n > 0) atTop();
   };
   const dots = () => h('div.ob-dots', { role: 'img', 'aria-label': `Step ${step + 1} of ${steps.length}` }, steps.map((_, i) => h('span', { class: i <= step ? 'on' : '' })));
 
@@ -87,7 +90,7 @@ export function renderOnboarding(app, root, done) {
           h('button.btn.ghost', { onclick: () => { for (const k of Object.keys(placement)) delete placement[k]; go(3); } }, 'Skip check'),
           h('button.btn.primary', { onclick: () => {
             const known = 1 - unknown.size / shown.length;
-            if (L < maxL && known >= 0.6) { L++; draw(); } else go(3);
+            if (L < maxL && known >= 0.6) { L++; draw(); atTop(); } else go(3);
           } }, L < maxL ? 'Next level' : 'Done')));
     };
     draw();
@@ -97,7 +100,7 @@ export function renderOnboarding(app, root, done) {
   function interestStep() {
     return h('div.ob-step',
       h('h2', 'What are you into?'),
-      h('p.muted', 'Pick at least 3. You\'ll still see a bit of everything; that\'s how you discover new stuff.'),
+      h('p.muted', 'Pick a few. You\'ll still see a bit of everything; that\'s how you discover new stuff.'),
       h('div.ob-topics', Object.entries(TOPICS).map(([key, t]) => h('button.topic-chip', { class: picked.has(key) ? 'on' : '', 'aria-pressed': String(picked.has(key)), onclick: (e) => {
         if (picked.has(key)) picked.delete(key); else picked.add(key);
         e.currentTarget.classList.toggle('on', picked.has(key));
@@ -109,8 +112,13 @@ export function renderOnboarding(app, root, done) {
   function displayStep() {
     const s = st.settings;
     const voiceNote = h('p.muted.small');
-    const seg = (key, opts, name) => h('div.seg', { role: 'radiogroup', 'aria-label': name }, opts.map(([v, label]) => h('button', { role: 'radio', 'aria-checked': String(s[key] === v), class: s[key] === v ? 'on' : '', onclick: (e) => {
-      s[key] = v;
+    // One choice here sets both: the subtitles on videos (most of the feed) and the lines in lessons, which have their
+    // own settings later on. Left alone, both keep their defaults.
+    const PAIR = { pinyin: 'vidPinyin', english: 'vidEnglish' };
+    const pick = (key, v) => { s[key] = v; s[PAIR[key]] = v === 'delay' ? 'show' : v; }; // (a video has no "after each line")
+    const now = { pinyin: s.vidPinyin, english: s.english };
+    const seg = (key, opts, name) => h('div.seg', { role: 'radiogroup', 'aria-label': name }, opts.map(([v, label]) => h('button', { role: 'radio', 'aria-checked': String(now[key] === v), class: now[key] === v ? 'on' : '', onclick: (e) => {
+      pick(key, v);
       e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => { b.classList.remove('on'); b.setAttribute('aria-checked', 'false'); });
       e.currentTarget.classList.add('on');
       e.currentTarget.setAttribute('aria-checked', 'true');

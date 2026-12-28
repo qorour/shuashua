@@ -1,5 +1,5 @@
 // ⭐ Starred words: the ones you've marked as important to you. They stand out wherever they appear (a gold star
-// in subtitles), come first (and more often) in your reviews, have their own list in Words, and come back in
+// in subtitles), come back sooner (and more often) in your reviews, have their own list in Words, and come back in
 // "⭐ a word you starred" cards. A star also keeps where you starred it (the video, the subtitle line and when it's
 // said, or the lesson line), so the word comes back with its scene. DOM-free (tested in Node).
 //

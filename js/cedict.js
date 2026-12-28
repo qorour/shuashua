@@ -36,6 +36,12 @@ export async function cedict(zh) {
   return Array.isArray(list) ? list.map((e) => toEntry(zh, e)) : [];
 }
 
+/** Did the files this word and its pieces live in load? On a shaky connection "not found" proves nothing. */
+export async function piecesHere(zh) {
+  const files = [...new Set([...String(zh)].map(shardOf))];
+  return (await Promise.all(files.map(shard))).every(Boolean);
+}
+
 let available = null;
 /** Is the full dictionary on this site (built on the PC and, for the phone, sent to GitHub)? */
 export function cedictAvailable() {

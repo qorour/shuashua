@@ -133,7 +133,7 @@ export function renderAdd(app, root) {
         h('span.muted.small', status(rec)),
         h('button.icon-btn', { 'aria-label': `Delete ${rec.title}`, onclick: () => { st.custom = st.custom.filter((x) => x.id !== rec.id); app.store.save(); app.refreshCustom(); drawList(); } }, icon('close'))))) : h('p.muted', 'Nothing yet. Anything you add gets priority in your feed.'),
       // Links live in this browser; the subtitles are made by the PC that runs ShuaShua.
-      waiting && !subsServer()?.enabled ? h('p.muted.small', 'Subtitles are made on your PC (npm run dev), not here. Added this on your phone? Export your progress here and import it on the PC (Settings → Your data): it makes them and sends them to the site.') : null);
+      waiting && !subsServer()?.enabled ? h('p.muted.small', 'Subtitles are made on your PC (npm run dev), not here. Added this on your phone? ', h('a', { href: '#/settings?data' }, 'Export your progress'), ' and import it on the PC. That adds your links and words to what the PC has, and replaces nothing there. The PC then makes the subtitles and sends them to the site.') : null);
   }
   function draw() {
     tabs.replaceChildren(...[['yt', '▶️ YouTube'], ['ig', '📸 Instagram'], ['text', '📝 Text']].map(([k, label]) => h('button.tab', { role: 'tab', 'aria-selected': String(tab === k), class: tab === k ? 'on' : '', onclick: () => { tab = k; draw(); } }, label)));
